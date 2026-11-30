@@ -188,6 +188,9 @@ app.get("/favicon.svg", async (c) => {
   return c.json({ error: "Not found" }, 404);
 });
 
+// Serve crawler policy: no crawler access
+app.get("/robots.txt", serveStatic({ path: "./src/public/robots.txt" }));
+
 // Serve theme CSS (Material 3 tokens)
 app.get("/theme.css", async (c) => {
   // Try dist first, then public

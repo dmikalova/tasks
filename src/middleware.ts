@@ -155,6 +155,7 @@ export const authMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   // Allow static assets and health check without auth
   if (
     path === "/health" ||
+    path === "/robots.txt" ||
     path === "/favicon.svg" ||
     path === "/output.css" ||
     path.startsWith("/assets/")
