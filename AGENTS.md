@@ -1,46 +1,56 @@
-# Tasks App
+# tasks
 
-Conventions specific to this Deno + Hono + Lit web application.
+The tracker of the user and the agents at `tasks.mklv.tech`. The model and the
+access rules are in [docs/adr](docs/adr/). The API is in
+[README.md](README.md).
 
-## Commands
+## Validation
 
-| Task                 | Command                         |
-| -------------------- | ------------------------------- |
-| Dev server           | `deno task dev`                 |
-| Type-check           | `deno task check`               |
-| Format               | `deno task fmt`                 |
-| Lint                 | `deno task lint`                |
-| Unit tests           | `deno task test`                |
-| All tests + coverage | `deno task test:all --coverage` |
-| Integration tests    | `deno task test:integration`    |
-| Apply schema (local) | `deno task db:apply`            |
-| Apply schema (prod)  | `deno task db:apply`            |
-| Schema diff          | `deno task db:diff`             |
-| Reset local DB       | `deno task db:reset`            |
+Run `mage ci:fix && mage ci:check` before you call work done. It must print
+`ALL GREEN`. After a change to a `.templ` file, run `mage templ` and commit the
+generated file.
 
-## Testing
+## Layout
 
-- Unit tests: `tests/unit/` — no external dependencies
-- Integration tests: `tests/integration/` — requires PostgreSQL (via
-  `docker compose`)
-- Coverage target: 100% line and function coverage
-- Run `deno task test:all --coverage` to verify coverage
-- Always check for coverage regressions in CI and maintain 100% coverage on new
-  code - otherwise the code cannot be committed.
-- Coverage reports output to `coverage/` (HTML + lcov)
+| Path               | Role                                                      |
+| ------------------ | --------------------------------------------------------- |
+| `cmd/tasks`        | The CLI. `go install` gives it the name `tasks`           |
+| `cmd/tasks-server` | The Cloud Run server. The Dockerfile builds only this     |
+| `internal/task`    | The model, the requests with their checks, and the errors |
+| `internal/store`   | The queries, for one viewer each                          |
+| `internal/server`  | The routes, the tokens and the session                    |
+| `internal/web`     | The templ pages, the themes and the CSS                   |
+| `internal/cli`     | The commands of the CLI. It uses only the API             |
+| `internal/config`  | The settings of the server                                |
+| `db/schema.hcl`    | The Atlas schema, which CI applies                        |
+| `openspec/specs`   | How the personal side must work later. Not built yet      |
+
+## Rules
+
+- **A private item does not exist for an agent.** `internal/store` drops the
+  private projects from the tree, and each query names the visible projects.
+  Give each new query that reads items `w.tree.ids()` or a scope of the tree.
+  Add each new route to `TestAPrivateItemDoesNotExist` or
+  `TestNoAnswerNamesAPrivateItem`.
+- **Two answers can still show that something exists.** A path that a private
+  project has is "not available" to an agent. The item numbers have gaps.
+- **A private item cannot block an item that agents see.** The agent would
+  not see why the item waits. Set the item to `waiting`.
+- **The words of the user stay.** The agent token cannot change the title or
+  the body of an item with the source `user`.
+- **Notes are append only.** Do not add a route that changes or removes one.
+- **Each write takes one lock.** `Store.write` runs the writes one at a time,
+  so a claim and a check for a cycle stay true. Do not write outside it.
+- **An error has a hint.** Use `task.Error`, and tell the next step.
+- **Never log a token.** An error of the configuration names the key only.
+- **`/health` does not read the database.**
+- **The page changes nothing.** A form that changes data needs the same-origin
+  check in `pages`.
 
 ## Database
 
-- PostgreSQL with schema isolation (`tasks` schema)
-- Schema managed by Atlas CLI (`db/schema.hcl`)
-- Local dev uses Docker Compose (`compose.yaml`)
-- App connects as `tasks_app` (non-superuser) for RLS enforcement
-- Migrations applied via `scripts/db.ts`
-
-## Frontend
-
-- Lit web components with m3e design system (`npm:@m3e/web@2`)
-- Bundled via esbuild on server startup
-- Source in `src/frontend/`
-- Components in `src/frontend/components/`
-- Reactive store pattern (`src/frontend/store.ts`)
+The app role owns the schema `tasks` (`supabase/app-database` in the
+infrastructure repository). CI applies `db/schema.hcl` as this role, and stops
+at a plan that drops a table or a column. The server uses the transaction
+pooler. It keeps no session between statements, so do not turn on prepared
+statements, and use an advisory lock only inside a transaction.
