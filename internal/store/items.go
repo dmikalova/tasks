@@ -335,15 +335,20 @@ func (w work) target(path string) (*node, error) {
 		return nil, err
 	}
 
-	if n.archived {
-		return nil, &task.Error{
-			Kind:    task.Conflict,
-			Message: "the project " + path + " is archived",
-			Hint:    "Use another project, or restore it: tasks project edit " + path + " --archived=false",
-		}
+	if a := w.tree.archivedAt(path); a != nil {
+		return nil, archivedError(a, "the project "+path+" is archived")
 	}
 
 	return n, nil
+}
+
+// archivedError tells to restore a, the highest archived project of a path.
+func archivedError(a *node, message string) error {
+	return &task.Error{
+		Kind:    task.Conflict,
+		Message: message,
+		Hint:    "Restore " + a.path + ": tasks project edit " + a.path + " --archived=false",
+	}
 }
 
 // EditItem changes an item. With IfStatus it changes only an item that has
@@ -386,7 +391,8 @@ func (s *Store) EditItem(
 			return err
 		}
 
-		if err := w.updateItem(ctx, old, project, p); err != nil {
+		err = w.keepBlockers(ctx, func() error { return w.updateItem(ctx, old, project, p) })
+		if err != nil {
 			return err
 		}
 

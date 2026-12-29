@@ -218,6 +218,10 @@ func pathError(err error, path string) error {
 		}
 	}
 
+	if _, ok := errors.AsType[*task.Error](err); ok {
+		return err
+	}
+
 	return fmt.Errorf("write the project: %w", err)
 }
 
@@ -241,13 +245,17 @@ func (s *Store) EditProject(
 			return err
 		}
 
-		if v != task.Owner && p.Visibility.Set && p.Visibility.Value != task.Agents {
-			return visibilityError()
-		}
-
 		target := path
 		if p.Path.Set {
 			target = p.Path.Value
+		}
+
+		parentPath, slug := split(target)
+
+		if v != task.Owner {
+			if err := agentMayEditProject(n, target, p); err != nil {
+				return err
+			}
 		}
 
 		if strings.HasPrefix(target, path+"/") {
@@ -258,35 +266,22 @@ func (s *Store) EditProject(
 			}
 		}
 
-		parentPath, slug := split(target)
-
 		parent, err := w.parent(parentPath)
 		if err != nil {
 			return err
 		}
 
-		if p.Visibility.Set {
-			if err := checkVisibility(p.Visibility.Value, parent); err != nil {
-				return err
-			}
+		if err := w.checkParent(target, parent, p); err != nil {
+			return err
 		}
 
-		_, err = w.Exec(ctx, `
-			UPDATE tasks.projects SET
-				parent_id   = $2::bigint,
-				slug        = $3,
-				name        = COALESCE($4::text, name),
-				description = COALESCE($5::text, description),
-				priority    = COALESCE($6::smallint, priority),
-				visibility  = COALESCE($7::text, visibility),
-				archived_at = CASE
-					WHEN $8::boolean IS NULL THEN archived_at
-					WHEN $8::boolean THEN COALESCE(archived_at, now())
-				END,
-				updated_at  = now()
-			WHERE id = $1::bigint`,
-			n.id, parent.ref(), slug,
-			arg(p.Name), arg(p.Description), arg(p.Priority), arg(p.Visibility), arg(p.Archived))
+		// Out of a private project, the move alone would show it to agents.
+		moved := deref(n.parentID) != parent.id
+		if moved && n.private && !p.Visibility.Set {
+			p.Visibility = task.Some(task.Private)
+		}
+
+		err = w.keepBlockers(ctx, func() error { return w.updateProject(ctx, n, parent, slug, p) })
 		if err != nil {
 			return pathError(err, target)
 		}
@@ -297,6 +292,68 @@ func (s *Store) EditProject(
 	})
 
 	return out, err
+}
+
+// agentMayEditProject keeps an agent from a change of who sees a project, and
+// from one that also reaches a project that it does not see.
+func agentMayEditProject(n *node, target string, p task.ProjectPatch) error {
+	if p.Visibility.Set && p.Visibility.Value != task.Agents {
+		return visibilityError()
+	}
+
+	archives := p.Archived.Set && p.Archived.Value != n.archivedAt
+	if n.hides && (archives || target != n.path) {
+		return &task.Error{
+			Kind:    task.Forbidden,
+			Message: "an agent cannot move, archive or restore " + n.path,
+			Hint:    "Ask the user to do it",
+		}
+	}
+
+	return nil
+}
+
+// checkParent refuses a value that the project above would overrule.
+func (w work) checkParent(target string, parent *node, p task.ProjectPatch) error {
+	if p.Visibility.Set {
+		if err := checkVisibility(p.Visibility.Value, parent); err != nil {
+			return err
+		}
+	}
+
+	if p.Archived.Set && !p.Archived.Value && parent.archived {
+		a := w.tree.archivedAt(parent.path)
+
+		return archivedError(a, target+" stays archived, because "+a.path+" is archived")
+	}
+
+	return nil
+}
+
+func (w work) updateProject(
+	ctx context.Context,
+	n, parent *node,
+	slug string,
+	p task.ProjectPatch,
+) error {
+	_, err := w.Exec(ctx, `
+		UPDATE tasks.projects SET
+			parent_id   = $2::bigint,
+			slug        = $3,
+			name        = COALESCE($4::text, name),
+			description = COALESCE($5::text, description),
+			priority    = COALESCE($6::smallint, priority),
+			visibility  = COALESCE($7::text, visibility),
+			archived_at = CASE
+				WHEN $8::boolean IS NULL THEN archived_at
+				WHEN $8::boolean THEN COALESCE(archived_at, now())
+			END,
+			updated_at  = now()
+		WHERE id = $1::bigint`,
+		n.id, parent.ref(), slug,
+		arg(p.Name), arg(p.Description), arg(p.Priority), arg(p.Visibility), arg(p.Archived))
+
+	return err
 }
 
 // arg returns NULL for an absent field.

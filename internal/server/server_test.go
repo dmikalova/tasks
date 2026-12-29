@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dmikalova/project-standards/testdb"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/dmikalova/tasks/internal/store"
 	"github.com/dmikalova/tasks/internal/task"
@@ -173,6 +174,7 @@ func TestBadRequests(t *testing.T) {
 		"no title":          {"POST /api/items", `{"project":"` + s.top + `","title":" "}`, 400},
 		"bad status":        {"PATCH /api/items/" + id, `{"status":"open"}`, 400},
 		"null status":       {"PATCH /api/items/" + id, `{"status":null}`, 400},
+		"empty if_status":   {"PATCH /api/items/" + id, `{"status":"active","if_status":""}`, 400},
 		"bad priority":      {"PATCH /api/items/" + id, `{"priority":5}`, 400},
 		"milestone 0":       {"PATCH /api/items/" + id, `{"milestone":0}`, 400},
 		"NUL":               {"POST /api/items/" + id + "/notes", `{"body":"a\u0000b"}`, 400},
@@ -296,10 +298,32 @@ func newPrivate(t *testing.T) *private {
 	p.visible = s.add(agentToken, s.top, "visible")
 
 	s.must(ownerToken, "PUT /api/items/"+p.item+"/blockers/"+p.visible, "")
-	s.must(ownerToken, "PUT /api/items/"+p.visible+"/blockers/"+p.moved, "")
 	s.must(ownerToken, "PATCH /api/projects/"+p.project, `{"visibility":"private"}`)
+	s.link(p.visible, p.moved)
 
 	return p
+}
+
+// link writes a blocker that the API refuses: a private one on a visible
+// item. The answers must not show it, also if a row gets there another way.
+func (s *site) link(item, by string) {
+	s.t.Helper()
+
+	db, err := pgx.Connect(s.t.Context(), os.Getenv(databaseEnv))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+
+	defer func() { _ = db.Close(s.t.Context()) }()
+
+	number, _ := task.ParseID(item)
+	blocker, _ := task.ParseID(by)
+
+	_, err = db.Exec(s.t.Context(),
+		`INSERT INTO tasks.item_blockers (item, blocker) VALUES ($1, $2)`, number, blocker)
+	if err != nil {
+		s.t.Fatal(err)
+	}
 }
 
 // TestAPrivateItemDoesNotExist sends each request of the API for a private
@@ -461,5 +485,42 @@ func TestATakenPathDoesNotTellWhoHasIt(t *testing.T) {
 
 	if private, visible := taken(p.project), taken(other); private != visible {
 		t.Errorf("a private path says %q, and a visible one %q", private, visible)
+	}
+}
+
+func TestAnAgentCannotReachAPrivateProjectBelow(t *testing.T) {
+	s := newSite(t)
+	middle := s.top + "/middle"
+	hidden := middle + "/" + secret
+
+	s.must(agentToken, "POST /api/projects", `{"path":"`+middle+`"}`)
+	s.must(agentToken, "POST /api/projects", `{"path":"`+s.top+`/plain"}`)
+	s.must(ownerToken, "POST /api/projects", `{"path":"`+hidden+`","visibility":"private"}`)
+
+	for _, path := range []string{s.top, middle} {
+		for _, body := range []string{`{"archived":true}`, `{"path":"` + path + `-new"}`} {
+			e := s.refused(agentToken, "PATCH /api/projects/"+path, body, http.StatusForbidden)
+			if strings.Contains(e.Error(), secret) {
+				t.Errorf("the error names the private project: %v", e.Error())
+			}
+		}
+
+		s.must(agentToken, "PATCH /api/projects/"+path, `{"name":"new","archived":false}`)
+	}
+
+	s.must(agentToken, "PATCH /api/projects/"+s.top+"/plain", `{"archived":true}`)
+	s.must(ownerToken, "PATCH /api/projects/"+middle, `{"archived":true}`)
+	s.refused(agentToken, "PATCH /api/projects/"+middle, `{"archived":false}`, http.StatusForbidden)
+}
+
+func TestTheRootOfTheAPI(t *testing.T) {
+	s := newSite(t)
+
+	s.refused(agentToken, "GET /api", "", http.StatusNotFound)
+	s.refused("", "GET /api", "", http.StatusUnauthorized)
+	s.refused(agentToken, "POST /api/", "{}", http.StatusNotFound)
+
+	if w := s.do(agentToken, "GET /api/", ""); w.Header().Get("Location") != "/api" {
+		t.Errorf("/api/ goes to %q", w.Header().Get("Location"))
 	}
 }

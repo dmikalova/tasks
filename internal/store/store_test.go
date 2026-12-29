@@ -626,3 +626,152 @@ func TestOpenHidesTheURL(t *testing.T) {
 		t.Errorf("the error is %v", err)
 	}
 }
+
+// owner changes a project as the owner.
+func (f *fixture) owner(path string, p task.ProjectPatch) (task.Project, error) {
+	return f.EditProject(f.t.Context(), task.Owner, path, p)
+}
+
+func TestAMoveOutOfAPrivateProjectStaysPrivate(t *testing.T) {
+	f := open(t)
+	home := f.top + "-home"
+
+	f.project(task.Owner, home)
+	f.project(task.Owner, home+"/a")
+	f.project(task.Owner, home+"/a/b")
+
+	// Visible values below a private project come from the time before it was
+	// private.
+	for _, p := range []string{home, home + "/a", home + "/a/b"} {
+		if _, err := f.owner(p, task.ProjectPatch{Visibility: task.Some(task.Agents)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := f.owner(home, task.ProjectPatch{Visibility: task.Some(task.Private)}); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := f.owner(home+"/a", task.ProjectPatch{Path: task.Some(f.top + "/a")})
+	if err != nil || p.Visibility != task.Private {
+		t.Fatalf("the moved project is %+v, %v", p, err)
+	}
+
+	for _, path := range []string{f.top + "/a", f.top + "/a/b"} {
+		_, err := f.Next(t.Context(), task.Agent, path, 1)
+		want(t, err, task.NotFound)
+	}
+
+	// The owner can show it in the same change.
+	p, err = f.owner(f.top+"/a", task.ProjectPatch{
+		Path: task.Some(f.top + "/c"), Visibility: task.Some(task.Agents),
+	})
+	if err != nil || p.Visibility != task.Agents {
+		t.Errorf("the shown project is %+v, %v", p, err)
+	}
+}
+
+func TestAnOpenBlockerStaysVisible(t *testing.T) {
+	f := open(t)
+	ctx := t.Context()
+	home := f.top + "-home"
+
+	f.project(task.Owner, home)
+	f.project(task.Agent, f.top+"/a")
+	f.project(task.Agent, f.top+"/a/b")
+
+	item := f.item(task.NewItem{})
+	by := f.item(task.NewItem{Project: f.top + "/a/b"})
+
+	if _, err := f.Block(ctx, task.Agent, item.Number, by.Number); err != nil {
+		t.Fatal(err)
+	}
+
+	edit := func(p task.ItemPatch) error {
+		_, err := f.EditItem(ctx, task.Owner, by.Number, p)
+
+		return err
+	}
+	project := func(p task.ProjectPatch) error {
+		_, err := f.owner(f.top+"/a", p)
+
+		return err
+	}
+
+	hide := map[string]func() error{
+		"move the item":    func() error { return edit(task.ItemPatch{Project: task.Some(home)}) },
+		"move the project": func() error { return project(task.ProjectPatch{Path: task.Some(home + "/a")}) },
+		"hide the project": func() error {
+			return project(task.ProjectPatch{Visibility: task.Some(task.Private)})
+		},
+	}
+
+	for name, f := range hide {
+		e := want(t, f(), task.Conflict)
+		if !strings.Contains(e.Hint, "tasks unblock "+item.ID+" --by "+by.ID) {
+			t.Errorf("%s: the hint is %q", name, e.Hint)
+		}
+	}
+
+	d, err := f.Item(ctx, task.Agent, item.Number)
+	if err != nil || len(d.OpenBlockers) != 1 || d.BlockedBy[0].Project != f.top+"/a/b" {
+		t.Fatalf("a refused change left %+v, %v", d, err)
+	}
+
+	// A closed blocker does not block, so it can become private. Then it
+	// cannot open again.
+	if err := edit(task.ItemPatch{Status: task.Some(task.StatusDone)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := hide["hide the project"](); err != nil {
+		t.Fatal(err)
+	}
+
+	want(t, edit(task.ItemPatch{Status: task.Some(task.StatusReady)}), task.Conflict)
+
+	if _, err := f.Unblock(ctx, task.Owner, item.Number, by.Number); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := edit(task.ItemPatch{Status: task.Some(task.StatusReady)}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestRestoreBelowAnArchivedProject(t *testing.T) {
+	f := open(t)
+	below := f.top + "/a/b"
+
+	f.project(task.Agent, f.top+"/a")
+	f.project(task.Agent, below)
+
+	set := func(path string, on bool) error {
+		_, err := f.EditProject(
+			t.Context(),
+			task.Agent,
+			path,
+			task.ProjectPatch{Archived: task.Some(on)},
+		)
+
+		return err
+	}
+
+	if err := errors.Join(set(below, true), set(f.top+"/a", true)); err != nil {
+		t.Fatal(err)
+	}
+
+	restore := "tasks project edit " + f.top + "/a --archived=false"
+	if e := want(t, set(below, false), task.Conflict); !strings.Contains(e.Hint, restore) {
+		t.Errorf("the hint of the restore is %q", e.Hint)
+	}
+
+	_, err := f.AddItem(t.Context(), task.Agent, task.NewItem{Project: below, Title: "x"})
+	if e := want(t, err, task.Conflict); !strings.Contains(e.Hint, restore) {
+		t.Errorf("the hint of the new item is %q", e.Hint)
+	}
+
+	if err := errors.Join(set(f.top+"/a", false), set(below, false)); err != nil {
+		t.Error(err)
+	}
+}

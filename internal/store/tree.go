@@ -28,6 +28,8 @@ type node struct {
 	// private and archived also count the projects above.
 	private  bool
 	archived bool
+	// hides is true if the viewer does not see every project below.
+	hides bool
 }
 
 // project returns the node in the form of the API.
@@ -94,6 +96,7 @@ func newTree(nodes []*node, v task.Viewer) *tree {
 
 	var add func(above *node)
 
+	// hides is set on the way up, after the projects below are known.
 	add = func(above *node) {
 		for _, n := range children[above.id] {
 			n.path = strings.TrimPrefix(above.path+"/"+n.slug, "/")
@@ -101,11 +104,14 @@ func newTree(nodes []*node, v task.Viewer) *tree {
 			n.archived = above.archived || n.archivedAt
 
 			if n.private && v != task.Owner {
+				above.hides = true
+
 				continue
 			}
 
 			t.byPath[n.path], t.byID[n.id] = n, n
 			add(n)
+			above.hides = above.hides || n.hides
 		}
 	}
 	add(&node{})
@@ -131,6 +137,37 @@ func (t *tree) find(path string) (*node, error) {
 	}
 
 	return n, nil
+}
+
+// archivedAt returns the highest project at or above path that is archived
+// itself, or nil.
+func (t *tree) archivedAt(path string) *node {
+	for i, r := range path + "/" {
+		if r != '/' {
+			continue
+		}
+
+		if n := t.byPath[path[:i]]; n != nil && n.archivedAt {
+			return n
+		}
+	}
+
+	return nil
+}
+
+// byVisibility returns the private projects and the ones that agents see.
+func (t *tree) byVisibility() (private, visible []int64) {
+	private, visible = []int64{}, []int64{}
+
+	for id, n := range t.byID {
+		if n.private {
+			private = append(private, id)
+		} else {
+			visible = append(visible, id)
+		}
+	}
+
+	return private, visible
 }
 
 // all returns the visible projects by path.
