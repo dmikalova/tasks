@@ -1,10 +1,9 @@
 {
-  "name": "tasks",
-  "entrypoint": "api/main.ts",
-  "runtime": {
-    "port": 8000,
-    "healthCheckPath": "/health"
-  },
   "$schema": "https://raw.githubusercontent.com/dmikalova/project-standards/main/schema/mklv.config.schema.json",
-  "kind": "cloudrun"
+  "name": "tasks",
+  "entrypoint": "cmd/tasks-server/main.go",
+  "kind": "cloudrun",
+  "ignore": {
+    "git": ["/bin/", "/build/", "coverage.*", "/tasks", "/tasks-server"]
+  }
 }
