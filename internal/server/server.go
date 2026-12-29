@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/dmikalova/mklv-ui/httpx"
@@ -79,7 +78,9 @@ func New(o Options) http.Handler {
 	mux.Handle("GET /robots.txt", robots.Handler(robots.Policy(robots.App)))
 	mux.Handle("GET /static/", web.Site.Files.Handler())
 	mux.Handle("GET /favicon.svg", web.Site.Files.File(web.Site.Theme.DefaultFavicon()))
-	mux.Handle("/api/", s.api())
+	api := s.api()
+	mux.Handle("/api", api)
+	mux.Handle("/api/", api)
 	mux.Handle("/", s.pages())
 
 	h := httpx.Headers(
@@ -93,13 +94,14 @@ func New(o Options) http.Handler {
 	return s.limit(h)
 }
 
-// limit puts the requests without a valid token behind the limit of each
-// address. The agents share one address, so a valid token has no limit.
+// limit puts the requests without a valid token or session behind the limit
+// of each address. The agents and the owner can share one address.
 func (s *server) limit(next http.Handler) http.Handler {
 	limited := ratelimit.Wrap(next)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := s.auth.bearer(r); ok && strings.HasPrefix(r.URL.Path, "/api/") {
+		_, ok := s.auth.bearer(r)
+		if ok || s.auth.signedIn(r, time.Now()) {
 			next.ServeHTTP(w, r)
 
 			return

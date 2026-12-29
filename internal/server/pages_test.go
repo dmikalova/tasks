@@ -263,3 +263,30 @@ func TestViewer(t *testing.T) {
 		}
 	}
 }
+
+// TestTheLimitSparesTheOwner uses up the limit of the address first.
+func TestTheLimitSparesTheOwner(t *testing.T) {
+	s := newSite(t)
+
+	last := 0
+	for i := 0; i < 500 && last != http.StatusTooManyRequests; i++ {
+		last, _ = s.page("/login", nil)
+	}
+
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("the address has no limit: %d", last)
+	}
+
+	if code, _ := s.page("/", s.handlerAuth().cookie(time.Now())); code != http.StatusOK {
+		t.Errorf("the owner gets %d", code)
+	}
+
+	forged := s.handlerAuth().cookie(time.Now())
+	forged.Value += "x"
+
+	if code, _ := s.page("/", forged); code != http.StatusTooManyRequests {
+		t.Errorf("a forged session gets %d", code)
+	}
+
+	s.must(agentToken, "GET /api/next", "")
+}

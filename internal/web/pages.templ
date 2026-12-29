@@ -110,6 +110,15 @@ templ signOut() {
 
 // Item is the page of one item.
 templ Item(d task.Detail) {
+	@item(d, newProse())
+}
+
+// plain shows a text as it is.
+templ plain(text string) {
+	<pre class="plain">{ text }</pre>
+}
+
+templ item(d task.Detail, p *prose) {
 	@layout.Shell(Site, layout.Page{Title: d.ID + " " + d.Title, NoIndex: true}) {
 		<main>
 			<p class="crumbs"><a href="/">All</a> / <a href={ templ.SafeURL(projectURL(d.Project)) }>{ d.Project }</a></p>
@@ -129,13 +138,13 @@ templ Item(d task.Detail) {
 			</p>
 			if d.Body != "" {
 				<section class="box prose">
-					@Markdown(d.Body)
+					@p.text(d.Body)
 				</section>
 			}
 			@links("Blocked by", d.BlockedBy)
 			@links("Blocks", d.Blocks)
 			@refs(d.Refs)
-			@notes(d.Notes)
+			@notes(d.Notes, p)
 			@costs(d.Costs)
 		</main>
 	}
@@ -182,7 +191,7 @@ templ refs(rs []task.Ref) {
 	}
 }
 
-templ notes(ns []task.Note) {
+templ notes(ns []task.Note, p *prose) {
 	if len(ns) > 0 {
 		<section class="box">
 			<h2>Notes</h2>
@@ -195,7 +204,7 @@ templ notes(ns []task.Note) {
 						}
 					</p>
 					<div class="prose">
-						@Markdown(n.Body)
+						@p.text(n.Body)
 					</div>
 				</article>
 			}

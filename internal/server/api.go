@@ -48,7 +48,8 @@ func (s *server) api() http.Handler {
 		"PUT /api/items/{id}/costs":            s.putCost,
 		"PUT /api/items/{id}/blockers/{by}":    s.block,
 		"DELETE /api/items/{id}/blockers/{by}": s.unblock,
-		"/api/":                                func(call) (int, any, error) { return 0, nil, errNoRoute },
+		"/api":                                 noRoute,
+		"/api/":                                noRoute,
 	}
 
 	for pattern, e := range routes {
@@ -63,6 +64,8 @@ var errNoRoute = &task.Error{
 	Message: "the API has no such route",
 	Hint:    "Read the routes in README.md, or use the CLI: tasks help",
 }
+
+func noRoute(call) (int, any, error) { return 0, nil, errNoRoute }
 
 // serve checks the token, and writes the answer or the error as JSON.
 func (s *server) serve(e endpoint) http.Handler {

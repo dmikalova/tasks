@@ -43,7 +43,7 @@ func TestMarkdownIsSafe(t *testing.T) {
 		"[x](data:text/html,alert(1))",
 	} {
 		var b strings.Builder
-		if err := Markdown(text).Render(t.Context(), &b); err != nil {
+		if err := newProse().text(text).Render(t.Context(), &b); err != nil {
 			t.Fatal(err)
 		}
 
@@ -56,5 +56,41 @@ func TestMarkdownIsSafe(t *testing.T) {
 func TestCSPHasNoInlineException(t *testing.T) {
 	if strings.Contains(CSP, "unsafe") || !strings.Contains(CSP, "sha256-") {
 		t.Errorf("the policy is %s", CSP)
+	}
+}
+
+func TestLongTextIsPlain(t *testing.T) {
+	render := func(p *prose, text string) string {
+		t.Helper()
+
+		var b strings.Builder
+		if err := p.text(text).Render(t.Context(), &b); err != nil {
+			t.Fatal(err)
+		}
+
+		return b.String()
+	}
+
+	p := newProse()
+
+	if out := render(
+		p,
+		strings.Repeat(">", maxMarkdown+1),
+	); !strings.HasPrefix(
+		out,
+		`<pre class="plain">&gt;`,
+	) {
+		t.Errorf("a long text is %.60s", out)
+	}
+
+	full := "**a** " + strings.Repeat("b", maxMarkdown-6)
+	for range maxPageMarkdown / maxMarkdown {
+		if out := render(p, full); !strings.Contains(out, "<strong>") {
+			t.Fatalf("a text at the limit is %.60s", out)
+		}
+	}
+
+	if out := render(p, "**a**"); !strings.HasPrefix(out, "<pre") {
+		t.Errorf("a text after the limit of the page is %s", out)
 	}
 }

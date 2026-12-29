@@ -182,6 +182,10 @@ h3 {
   background: var(--surface-container-high);
 }
 
+.prose .plain {
+  white-space: pre-wrap;
+}
+
 .prose table {
   display: block;
   overflow-x: auto;
