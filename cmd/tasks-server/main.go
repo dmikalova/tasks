@@ -1,0 +1,93 @@
+// Command tasks-server serves the API and the page of the tracker at
+// tasks.mklv.tech.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/dmikalova/tasks/internal/config"
+	"github.com/dmikalova/tasks/internal/server"
+	"github.com/dmikalova/tasks/internal/store"
+)
+
+const (
+	readHeaderTimeout = 10 * time.Second
+	readTimeout       = 60 * time.Second
+	shutdownTimeout   = 8 * time.Second
+)
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("tasks-server stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	secrets := flag.String("secrets", config.DefaultSecretsPath, "the mounted config secret")
+	flag.Parse()
+
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(log)
+
+	cfg, err := config.Load(*secrets)
+	if err != nil {
+		return fmt.Errorf("load the configuration: %w", err)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	db, err := store.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	srv := &http.Server{
+		Addr: ":" + cfg.Port,
+		Handler: server.New(server.Options{
+			Store:      db,
+			AgentToken: cfg.AgentToken,
+			OwnerToken: cfg.OwnerToken,
+			Logger:     log,
+		}),
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+	}
+
+	errs := make(chan error, 1)
+
+	go func() {
+		log.Info("listening", "port", cfg.Port)
+
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errs <- err
+		}
+	}()
+
+	select {
+	case err := <-errs:
+		return fmt.Errorf("serve: %w", err)
+	case <-ctx.Done():
+		log.Info("shutting down")
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("shut down: %w", err)
+	}
+
+	return nil
+}

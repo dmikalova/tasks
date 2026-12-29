@@ -1,0 +1,243 @@
+/* The theme of mklv-ui sets the color roles. This file only places the parts
+   of the pages. */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--on-surface);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
+  line-height: 1.5;
+}
+
+a {
+  color: var(--primary);
+}
+
+main {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+main.narrow {
+  max-width: 28rem;
+}
+
+h1 {
+  margin: 0.25rem 0 0.75rem;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+h2 a {
+  color: inherit;
+}
+
+h3 {
+  margin: 1rem 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.muted,
+.count,
+.where,
+.id,
+.priority,
+.crumbs {
+  color: var(--on-surface-variant);
+}
+
+.muted {
+  margin: 0;
+}
+
+.count,
+.priority {
+  font-size: 0.85rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+  font-weight: 400;
+}
+
+.box {
+  margin: 0 0 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--mk-radius);
+  background: var(--surface-container-low);
+}
+
+.filter {
+  display: flex;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 26rem;
+  margin: 0 auto;
+}
+
+.filter select {
+  flex: 1;
+  min-width: 0;
+}
+
+.items,
+.refs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.items li + li {
+  border-top: 1px solid var(--outline-variant);
+}
+
+.item {
+  display: grid;
+  grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: baseline;
+  padding: 0.5rem 0.25rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.item:hover {
+  background: var(--surface-container-high);
+}
+
+.where {
+  display: block;
+  font-size: 0.85rem;
+}
+
+.marks {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.item .status {
+  cursor: pointer;
+}
+
+.status {
+  min-height: 0;
+  font-size: 0.8rem;
+}
+
+.status-waiting {
+  --mk-chip: var(--error);
+}
+
+.status-active,
+.status-in-review {
+  --mk-chip: var(--tertiary);
+}
+
+.status-ready {
+  --mk-chip: var(--primary);
+}
+
+.crumbs {
+  margin: 0;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  margin: 0 0 1rem;
+  color: var(--on-surface-variant);
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose > :last-child {
+  margin-bottom: 0;
+}
+
+.prose pre {
+  padding: 0.75rem;
+  border-radius: var(--mk-radius);
+  background: var(--surface-container-high);
+}
+
+.prose table {
+  display: block;
+  overflow-x: auto;
+}
+
+.note + .note {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--outline-variant);
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+th,
+td {
+  padding: 0.3rem 0.75rem 0.3rem 0;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+tbody th {
+  font-weight: 400;
+}
+
+.login {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.login .mk-button {
+  justify-self: start;
+  margin-top: 0.5rem;
+}
+
+.sign-out {
+  margin: 1.5rem 0;
+}
+
+/* A phone has no room for three columns, so the marks go under the title. */
+@media (max-width: 480px) {
+  main {
+    padding: 0.75rem;
+  }
+
+  .item {
+    grid-template-columns: 3.25rem minmax(0, 1fr);
+  }
+
+  .marks {
+    grid-column: 2;
+  }
+}

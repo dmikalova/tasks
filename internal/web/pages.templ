@@ -1,0 +1,267 @@
+package web
+
+import (
+	"github.com/dmikalova/mklv-ui/layout"
+
+	"github.com/dmikalova/tasks/internal/task"
+)
+
+templ about() {
+	<p>
+		One tracker for the user and the agents. The agents write with the
+		<code>tasks</code> command. This page only shows the items.
+	</p>
+}
+
+// Home is the overview of the open items.
+templ Home(v HomeView) {
+	@layout.Shell(Site, layout.Page{Title: v.Project, NoIndex: true, Middle: filter(v)}) {
+		<main>
+			<h1 class="mk-sr">Tasks</h1>
+			@section("Waiting on you", v.Waiting, "Nothing waits for you.")
+			@section("Active", v.Active, "Nothing is in work.")
+			if len(v.Groups) == 0 {
+				<p class="muted">No open items.</p>
+			}
+			for _, g := range v.Groups {
+				@group(g)
+			}
+			@signOut()
+		</main>
+	}
+}
+
+templ filter(v HomeView) {
+	<form class="filter" method="get" action="/">
+		<select name="project" aria-label="Project">
+			<option value="">All projects</option>
+			for _, p := range v.Projects {
+				<option value={ p.Path } selected?={ p.Path == v.Project }>{ p.Path }</option>
+			}
+		</select>
+		<button class="mk-button" type="submit">Show</button>
+	</form>
+}
+
+templ section(title string, items []task.Item, empty string) {
+	<section class="box">
+		<h2>{ title } <span class="count">{ len(items) }</span></h2>
+		if len(items) == 0 {
+			<p class="muted">{ empty }</p>
+		} else {
+			@list(items, true)
+		}
+	</section>
+}
+
+templ group(g ProjectGroup) {
+	<section class="box">
+		<h2>
+			<a href={ templ.SafeURL(projectURL(g.Project.Path)) }>{ g.Project.Path }</a>
+			<span class="count">P{ g.Project.Priority }</span>
+			if g.Project.Visibility == task.Private {
+				<span class="mk-chip">private</span>
+			}
+		</h2>
+		for _, m := range g.Milestones {
+			<h3>
+				{ m.Heading() }
+				<span class="count">{ m.Counts() }</span>
+			</h3>
+			@list(m.Items, false)
+		}
+	</section>
+}
+
+templ list(items []task.Item, project bool) {
+	<ul class="items">
+		for _, it := range items {
+			<li>
+				<a class="item" href={ templ.SafeURL(itemURL(it.ID)) }>
+					<span class="id">{ it.ID }</span>
+					<span class="title">
+						{ it.Title }
+						if project {
+							<span class="where">{ it.Project }</span>
+						}
+						for _, b := range it.OpenBlockers {
+							<span class="where">blocked by { b }</span>
+						}
+					</span>
+					<span class="marks">
+						<span class="priority" title="Priority">P{ it.Priority }</span>
+						@status(it.Status)
+					</span>
+				</a>
+			</li>
+		}
+	</ul>
+}
+
+templ status(s string) {
+	<span class={ "mk-chip", "status", statusClass(s) }>{ statusLabel(s) }</span>
+}
+
+templ signOut() {
+	<form class="sign-out" method="post" action="/logout">
+		<button class="mk-button" type="submit">Sign out</button>
+	</form>
+}
+
+// Item is the page of one item.
+templ Item(d task.Detail) {
+	@layout.Shell(Site, layout.Page{Title: d.ID + " " + d.Title, NoIndex: true}) {
+		<main>
+			<p class="crumbs"><a href="/">All</a> / <a href={ templ.SafeURL(projectURL(d.Project)) }>{ d.Project }</a></p>
+			<h1><span class="id">{ d.ID }</span> { d.Title }</h1>
+			<p class="facts">
+				@status(d.Status)
+				<span>priority { d.Priority }</span>
+				<span>{ milestoneText(d.Milestone) }</span>
+				<span>from { d.Source }</span>
+				<span>added { day(d.CreatedAt) }</span>
+				if d.StartedAt != nil {
+					<span>started { day(*d.StartedAt) }</span>
+				}
+				if d.ClosedAt != nil {
+					<span>closed { day(*d.ClosedAt) }</span>
+				}
+			</p>
+			if d.Body != "" {
+				<section class="box prose">
+					@Markdown(d.Body)
+				</section>
+			}
+			@links("Blocked by", d.BlockedBy)
+			@links("Blocks", d.Blocks)
+			@refs(d.Refs)
+			@notes(d.Notes)
+			@costs(d.Costs)
+		</main>
+	}
+}
+
+templ links(title string, items []task.Brief) {
+	if len(items) > 0 {
+		<section class="box">
+			<h2>{ title }</h2>
+			<ul class="items">
+				for _, b := range items {
+					<li>
+						<a class="item" href={ templ.SafeURL(itemURL(b.ID)) }>
+							<span class="id">{ b.ID }</span>
+							<span class="title">{ b.Title } <span class="where">{ b.Project }</span></span>
+							<span class="marks">
+								@status(b.Status)
+							</span>
+						</a>
+					</li>
+				}
+			</ul>
+		</section>
+	}
+}
+
+templ refs(rs []task.Ref) {
+	if len(rs) > 0 {
+		<section class="box">
+			<h2>Refs</h2>
+			<ul class="refs">
+				for _, r := range rs {
+					<li>
+						<span class="muted">{ r.Kind }</span>
+						if r.URL != "" {
+							<a href={ templ.URL(r.URL) } rel="noopener noreferrer" target="_blank">{ refText(r) }<span class="mk-ext" aria-hidden="true"></span><span class="mk-sr"> (opens in a new tab)</span></a>
+						} else {
+							<span>{ refText(r) }</span>
+						}
+					</li>
+				}
+			</ul>
+		</section>
+	}
+}
+
+templ notes(ns []task.Note) {
+	if len(ns) > 0 {
+		<section class="box">
+			<h2>Notes</h2>
+			for _, n := range ns {
+				<article class="note">
+					<p class="muted">
+						{ authorLabel(n.Author) }, { stamp(n.CreatedAt) }
+						if n.Kind != task.NoteKind {
+							<span class="mk-chip">{ n.Kind }</span>
+						}
+					</p>
+					<div class="prose">
+						@Markdown(n.Body)
+					</div>
+				</article>
+			}
+		</section>
+	}
+}
+
+templ costs(c task.Costs) {
+	if len(c.Models) > 0 {
+		<section class="box">
+			<h2>Cost <span class="count">{ usd(c.USD) }</span></h2>
+			<div class="scroll">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Model</th>
+							<th scope="col">USD</th>
+							<th scope="col">In</th>
+							<th scope="col">Cached</th>
+							<th scope="col">Out</th>
+							<th scope="col">Threads</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, m := range c.Models {
+							<tr>
+								<th scope="row">{ m.Provider } { m.Model }</th>
+								<td>{ usd(m.USD) }</td>
+								<td>{ tokens(m.Input) }</td>
+								<td>{ tokens(m.Cached) }</td>
+								<td>{ tokens(m.Output) }</td>
+								<td>{ m.Threads }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</section>
+	}
+}
+
+// Login is the form for the owner token.
+templ Login(next, problem string) {
+	@layout.Shell(Site, layout.Page{Title: "Sign in", NoIndex: true}) {
+		<main class="narrow">
+			<h1>Sign in</h1>
+			if problem != "" {
+				<p class="mk-notice mk-error" role="alert">{ problem }</p>
+			}
+			<form class="login box" method="post" action="/login">
+				<input type="hidden" name="next" value={ next }/>
+				<label for="token">Owner token</label>
+				<input id="token" name="token" type="password" autocomplete="current-password" required autofocus/>
+				<button class="mk-button mk-primary" type="submit">Sign in</button>
+			</form>
+		</main>
+	}
+}
+
+// Problem is a page with only a message.
+templ Problem(title, text string) {
+	@layout.Shell(Site, layout.Page{Title: title, NoIndex: true}) {
+		<main class="narrow">
+			<h1>{ title }</h1>
+			<p>{ text }</p>
+			<p><a href="/">Go to the overview</a></p>
+		</main>
+	}
+}

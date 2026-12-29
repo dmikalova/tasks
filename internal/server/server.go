@@ -1,0 +1,117 @@
+// Package server holds the routes: the JSON API for the tokens, and the pages
+// for the owner.
+package server
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/dmikalova/mklv-ui/httpx"
+	"github.com/dmikalova/mklv-ui/ratelimit"
+	"github.com/dmikalova/mklv-ui/robots"
+	"github.com/dmikalova/project-standards/web/compress"
+
+	"github.com/dmikalova/tasks/internal/task"
+	"github.com/dmikalova/tasks/internal/web"
+)
+
+// Store is what the routes need from the database.
+type Store interface {
+	Projects(ctx context.Context, v task.Viewer, archived bool) ([]task.Project, error)
+	AddProject(ctx context.Context, v task.Viewer, p task.NewProject) (task.Project, error)
+	EditProject(
+		ctx context.Context,
+		v task.Viewer,
+		path string,
+		p task.ProjectPatch,
+	) (task.Project, error)
+	Milestones(ctx context.Context, v task.Viewer, project string) ([]task.Milestone, error)
+	OwnMilestones(ctx context.Context, v task.Viewer) (map[string][]task.Milestone, error)
+	NameMilestone(ctx context.Context, v task.Viewer, m task.MilestoneText) (task.Milestone, error)
+	Items(ctx context.Context, v task.Viewer, f task.Filter) (task.ItemList, error)
+	Next(ctx context.Context, v task.Viewer, project string, limit int) (task.Next, error)
+	Item(ctx context.Context, v task.Viewer, number int64) (task.Detail, error)
+	AddItem(ctx context.Context, v task.Viewer, i task.NewItem) (task.Item, error)
+	EditItem(ctx context.Context, v task.Viewer, number int64, p task.ItemPatch) (task.Item, error)
+	AddNote(ctx context.Context, v task.Viewer, number int64, n task.NewNote) (task.Note, error)
+	AddRef(ctx context.Context, v task.Viewer, number int64, r task.NewRef) (task.Ref, bool, error)
+	PutCost(ctx context.Context, v task.Viewer, number int64, c task.Cost) (task.Costs, error)
+	Block(ctx context.Context, v task.Viewer, number, blocker int64) (task.Item, error)
+	Unblock(ctx context.Context, v task.Viewer, number, blocker int64) (task.Item, error)
+}
+
+// Options are the parts of the server.
+type Options struct {
+	Store      Store
+	AgentToken string
+	OwnerToken string
+	Logger     *slog.Logger
+}
+
+type server struct {
+	store Store
+	auth  auth
+	log   *slog.Logger
+	login *ratelimit.Bucket
+}
+
+// Each address gets loginBurst tries, then one more each loginEvery.
+const (
+	loginBurst = 5
+	loginEvery = time.Minute
+)
+
+// New returns the handler of every route.
+func New(o Options) http.Handler {
+	s := &server{
+		store: o.Store,
+		auth:  newAuth(o.AgentToken, o.OwnerToken),
+		log:   o.Logger,
+		login: ratelimit.NewBucket(loginEvery, loginBurst),
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", health)
+	mux.Handle("GET /robots.txt", robots.Handler(robots.Policy(robots.App)))
+	mux.Handle("GET /static/", web.Site.Files.Handler())
+	mux.Handle("GET /favicon.svg", web.Site.Files.File(web.Site.Theme.DefaultFavicon()))
+	mux.Handle("/api/", s.api())
+	mux.Handle("/", s.pages())
+
+	h := httpx.Headers(
+		httpx.TrimSlash(mux),
+		httpx.With("X-Robots-Tag", robots.TagNoIndex),
+		httpx.With("Content-Security-Policy", web.CSP),
+		httpx.WithReferrer("same-origin"),
+	)
+	h = compress.Wrap(h, compress.Default)
+
+	return s.limit(h)
+}
+
+// limit puts the requests without a valid token behind the limit of each
+// address. The agents share one address, so a valid token has no limit.
+func (s *server) limit(next http.Handler) http.Handler {
+	limited := ratelimit.Wrap(next)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.auth.bearer(r); ok && strings.HasPrefix(r.URL.Path, "/api/") {
+			next.ServeHTTP(w, r)
+
+			return
+		}
+
+		limited.ServeHTTP(w, r)
+	})
+}
+
+// health does not read the database, so an outage of it does not stop the
+// instance that reports the outage.
+func health(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = io.WriteString(w, "ok")
+}
