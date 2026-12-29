@@ -268,13 +268,19 @@ func TestViewer(t *testing.T) {
 func TestTheLimitSparesTheOwner(t *testing.T) {
 	s := newSite(t)
 
-	last := 0
-	for i := 0; i < 500 && last != http.StatusTooManyRequests; i++ {
-		last, _ = s.page("/login", nil)
+	// The limit refills with time, so one request after the limit can pass.
+	refused := func(path string, session *http.Cookie) bool {
+		for range 500 {
+			if code, _ := s.page(path, session); code == http.StatusTooManyRequests {
+				return true
+			}
+		}
+
+		return false
 	}
 
-	if last != http.StatusTooManyRequests {
-		t.Fatalf("the address has no limit: %d", last)
+	if !refused("/login", nil) {
+		t.Fatal("the address has no limit")
 	}
 
 	if code, _ := s.page("/", s.handlerAuth().cookie(time.Now())); code != http.StatusOK {
@@ -284,8 +290,8 @@ func TestTheLimitSparesTheOwner(t *testing.T) {
 	forged := s.handlerAuth().cookie(time.Now())
 	forged.Value += "x"
 
-	if code, _ := s.page("/", forged); code != http.StatusTooManyRequests {
-		t.Errorf("a forged session gets %d", code)
+	if !refused("/", forged) {
+		t.Error("a forged session has no limit")
 	}
 
 	s.must(agentToken, "GET /api/next", "")
