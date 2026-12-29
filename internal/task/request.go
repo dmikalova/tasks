@@ -99,7 +99,7 @@ type ItemPatch struct {
 	Source    Opt[string] `json:"source,omitzero"`
 	// IfStatus makes the change only if the item has this status now, so two
 	// threads cannot claim one item.
-	IfStatus string `json:"if_status,omitempty"`
+	IfStatus Opt[string] `json:"if_status,omitzero"`
 }
 
 // NewNote is the request to add a note.

@@ -228,7 +228,7 @@ func (p ItemPatch) Validate() error {
 		ifSet("status", p.Status, status),
 		ifSet("priority", p.Priority, priority),
 		ifSet("source", p.Source, source),
-		orZero(p.IfStatus, "", status),
+		ifSet("if_status", p.IfStatus, status),
 	)
 	if err != nil || !p.Milestone.Set || p.Milestone.Null {
 		return err

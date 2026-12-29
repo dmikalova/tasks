@@ -366,10 +366,10 @@ func (s *Store) EditItem(
 			return err
 		}
 
-		if p.IfStatus != "" && p.IfStatus != old.Status {
+		if p.IfStatus.Set && p.IfStatus.Value != old.Status {
 			return &task.Error{
 				Kind:    task.Conflict,
-				Message: old.ID + " is " + old.Status + ", not " + p.IfStatus,
+				Message: old.ID + " is " + old.Status + ", not " + p.IfStatus.Value,
 				Hint:    "Another thread can have it. Read it with: tasks show " + old.ID,
 				Status:  old.Status,
 			}

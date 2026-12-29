@@ -112,6 +112,14 @@ func TestRequests(t *testing.T) {
 			args: []string{"note", "--kind=spec", "--", "T-12", "--limit is wrong"},
 			want: "POST /api/items/T-12/notes", body: `{"kind":"spec","body":"--limit is wrong"}`,
 		},
+		"note that is a list": {
+			args: []string{"note", "T-12", "- first point\n- second", "--kind", "spec"},
+			want: "POST /api/items/T-12/notes", body: `{"kind":"spec","body":"- first point\n- second"}`,
+		},
+		"flag value with a dash": {
+			args: []string{"edit", "T-12", "--body", "--", "--title", "-5 degrees"},
+			want: "PATCH /api/items/T-12", body: `{"title":"-5 degrees","body":"--"}`,
+		},
 		"block":   {args: []string{"block", "T-12", "--by", "T-9"}, want: "PUT /api/items/T-12/blockers/T-9"},
 		"unblock": {args: []string{"unblock", "T-12", "--by", "9"}, want: "DELETE /api/items/T-12/blockers/T-9"},
 		"ref": {
@@ -175,6 +183,10 @@ func TestWrongUse(t *testing.T) {
 		"no command":        {},
 		"unknown command":   {"nope"},
 		"half a command":    {"project"},
+		"empty --if":        {"status", "T-12", "active", "--if", ""},
+		"empty --if=":       {"status", "T-12", "active", "--if="},
+		"no name of a file": {"edit", "T-12", "--body-file", ""},
+		"add, no file name": {"add", "x", "-p", "den", "--body-file="},
 		"unknown flag":      {"next", "--nope"},
 		"bad number":        {"next", "--limit", "x"},
 		"no item":           {"show"},
@@ -200,6 +212,41 @@ func TestWrongUse(t *testing.T) {
 				t.Errorf("the CLI sent %s", a.request)
 			}
 		})
+	}
+}
+
+func TestAnEmptySourceIsRefused(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "empty.md")
+	if err := os.WriteFile(file, []byte("\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, args := range map[string][]string{
+		"edit, input": {"edit", "T-12", "--body", "-"},
+		"edit, file":  {"edit", "T-12", "--body-file", file},
+		"add, input":  {"add", "x", "-p", "den", "--body", "-"},
+		"add, file":   {"add", "x", "-p", "den", "--body-file", file},
+		"note, input": {"note", "T-12", "-"},
+	} {
+		a := newAPI(t, http.StatusOK, `{}`)
+
+		r := a.tasks("\n", args...)
+		if r.code != exitError || !strings.Contains(r.err, "is empty") || a.request != "" {
+			t.Errorf("%s: exit code %d, %q, sent %q", name, r.code, r.err, a.request)
+		}
+	}
+}
+
+func TestADashNamesTheWayOut(t *testing.T) {
+	r := newAPI(t, http.StatusOK, `{}`).tasks("", "note", "T-12", "-5 degrees")
+	if r.code != exitUsage || !strings.Contains(r.err, "Put -- before") {
+		t.Errorf("exit code %d, %q", r.code, r.err)
+	}
+
+	for _, args := range [][]string{{"help"}, {"note", "--help"}} {
+		if r := tasks(nil, "", args...); !strings.Contains(r.out, dashExample) {
+			t.Errorf("the help of %v does not name --", args)
+		}
 	}
 }
 

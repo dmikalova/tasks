@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"text/tabwriter"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dmikalova/tasks/internal/task"
 )
@@ -135,7 +137,7 @@ func execute(ctx context.Context, c *command, args []string, env Env) error {
 	}
 
 	if err != nil {
-		return &usageError{err.Error()}
+		return usagef("%v. Put -- before a text that starts with a dash", err)
 	}
 
 	return do(r, rest)
@@ -151,29 +153,56 @@ func (c *command) flags(r *run) (*flags, func(*run, []string) error) {
 }
 
 // parse reads the flags before, between and after the arguments. Every word
-// after "--" is an argument.
+// after "--" is an argument, and so is a text such as "- a list item".
 func parse(f *flags, args []string) ([]string, error) {
-	var tail []string
-
-	if i := slices.Index(args, "--"); i >= 0 {
-		args, tail = args[:i], args[i+1:]
-	}
-
 	var out []string
 
-	for {
-		if err := f.Parse(args); err != nil {
+	for len(args) > 0 {
+		if args[0] == "--" {
+			return append(out, args[1:]...), nil
+		}
+
+		if !isFlag(args[0]) {
+			out = append(out, args[0])
+			args = args[1:]
+
+			continue
+		}
+
+		n := min(f.words(args[0]), len(args))
+		if err := f.Parse(args[:n]); err != nil {
 			return nil, err
 		}
 
-		args = f.Args()
-		if len(args) == 0 {
-			return append(out, tail...), nil
-		}
-
-		out = append(out, args[0])
-		args = args[1:]
+		args = args[n:]
 	}
+
+	return out, nil
+}
+
+// isFlag reports whether the word is a flag. A dash alone is the input, and
+// white space after the dashes makes it a text.
+func isFlag(word string) bool {
+	name := strings.TrimLeft(word, "-")
+	first, _ := utf8.DecodeRuneInString(name)
+
+	return name != word && name != "" && !unicode.IsSpace(first)
+}
+
+// words returns how many words a flag takes: two with a value of its own.
+func (f *flags) words(word string) int {
+	name, _, joined := strings.Cut(strings.TrimLeft(word, "-"), "=")
+
+	fl := f.Lookup(name)
+	if fl == nil || joined {
+		return 1
+	}
+
+	if b, ok := fl.Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() {
+		return 1
+	}
+
+	return 2
 }
 
 // report prints the error of a command, and returns the exit code.
@@ -263,11 +292,15 @@ Environment:
   TASKS_TOKEN_FILE  A file with the token, if TASKS_TOKEN is not set.
   TASKS_URL         The address of the service. The default is ` + defaultURL + `.
 
+Put -- before a text that starts with a dash: ` + dashExample + `
 Every command takes --json. Run "tasks COMMAND --help" for its flags and an example.
 `)
 
 	return b.String()
 }
+
+// dashExample shows how to send a text that looks like a flag.
+const dashExample = `tasks note T-12 -- "--limit is wrong"`
 
 func (c *command) usage() string {
 	return strings.TrimSpace("tasks "+c.name+" "+c.args) + " [FLAGS]"
@@ -293,6 +326,10 @@ func (c *command) help() string {
 	})
 
 	_ = w.Flush()
+
+	if c.args != "" {
+		b.WriteString("\nPut -- before a text that starts with a dash: " + dashExample + "\n")
+	}
 
 	_, _ = fmt.Fprintf(&b, "\nExample:\n  %s\n", c.example)
 
@@ -367,5 +404,18 @@ func (r *run) text(arg string) (string, error) {
 		return "", fmt.Errorf("read the input: %w", err)
 	}
 
-	return strings.TrimRight(string(raw), "\n"), nil
+	return notEmpty(strings.TrimRight(string(raw), "\n"), "the input")
+}
+
+// notEmpty refuses a text from a file or a pipe that has nothing in it, so a
+// failed command before it does not erase a text.
+func notEmpty(text, from string) (string, error) {
+	if strings.TrimSpace(text) == "" {
+		return "", &task.Error{
+			Message: from + " is empty",
+			Hint:    `Check the command that makes the text. To clear a body, use --body ""`,
+		}
+	}
+
+	return text, nil
 }

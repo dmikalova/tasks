@@ -297,7 +297,7 @@ func TestOneThreadClaims(t *testing.T) {
 	for i := range errs {
 		wg.Go(func() {
 			_, errs[i] = f.EditItem(t.Context(), task.Agent, it.Number, task.ItemPatch{
-				Status: task.Some(task.StatusActive), IfStatus: task.StatusReady,
+				Status: task.Some(task.StatusActive), IfStatus: task.Some(task.StatusReady),
 			})
 		})
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -117,35 +118,42 @@ var showCommand = &command{
 
 // body holds the two flags that give a long text.
 type body struct {
-	text, file string
-	set        bool
+	text, file task.Opt[string]
 }
 
 func (b *body) flags(f *flags) {
-	f.Func("body", "the Markdown `TEXT`, or - to read the input", func(s string) error {
-		b.text, b.set = s, true
-
-		return nil
-	})
-	f.Func("body-file", "a `FILE` with the Markdown text", func(s string) error {
-		b.file, b.set = s, true
-
-		return nil
-	})
+	setString(f, &b.text, "body", "the Markdown `TEXT`, or - to read the input")
+	setString(f, &b.file, "body-file", "a `FILE` with the Markdown text")
 }
 
-func (b *body) read(r *run) (string, error) {
-	if b.file == "" {
-		return r.text(b.text)
+// read returns the text, or an absent field without the two flags.
+func (b *body) read(r *run) (task.Opt[string], error) {
+	if b.text.Set && b.file.Set {
+		return b.text, usagef("use --body or --body-file, not the two")
 	}
 
-	if b.text != "" {
-		return "", usagef("use --body or --body-file, not the two")
+	if !b.file.Set {
+		text, err := r.text(b.text.Value)
+		b.text.Value = text
+
+		return b.text, err
 	}
 
-	raw, err := os.ReadFile(b.file)
+	if b.file.Value == "" {
+		return b.file, usagef("--body-file has no name of a file")
+	}
 
-	return string(raw), err
+	raw, err := os.ReadFile(b.file.Value)
+	if err != nil {
+		return b.file, &task.Error{
+			Message: "the file is not readable: " + err.Error(),
+			Hint:    "Check the name in --body-file",
+		}
+	}
+
+	text, err := notEmpty(string(raw), b.file.Value)
+
+	return task.Some(text), err
 }
 
 // parseMilestone reads a milestone flag. "none" is the backlog.
@@ -206,9 +214,12 @@ var addCommand = &command{
 				req.Milestone = &m.Value
 			}
 
-			if req.Body, err = text.read(r); err != nil {
+			body, err := text.read(r)
+			if err != nil {
 				return err
 			}
+
+			req.Body = body.Value
 
 			return call(r, http.MethodPost, "/api/items", nil, req, showItem)
 		}
@@ -251,13 +262,9 @@ var editCommand = &command{
 				return err
 			}
 
-			if text.set {
-				s, err := text.read(r)
-				if err != nil {
-					return err
-				}
-
-				req.Body = task.Some(s)
+			var err error
+			if req.Body, err = text.read(r); err != nil {
+				return err
 			}
 
 			if req == (task.ItemPatch{}) {
@@ -301,14 +308,25 @@ var statusCommand = &command{
 	summary: "Change the status of an item, or claim it with --if",
 	example: "tasks status T-12 active --if ready",
 	setup: func(f *flags) func(*run, []string) error {
-		was := f.String("if", "", "only if the status is `STATUS` now. Exit code 3 if it is not")
+		var was task.Opt[string]
+
+		f.Func("if", "only if the status is `STATUS` now. Exit code 3 if it is not",
+			func(s string) error {
+				if s == "" {
+					return errors.New("the status is empty")
+				}
+
+				was = task.Some(s)
+
+				return nil
+			})
 
 		return func(r *run, args []string) error {
 			if err := arguments(args, 2, 2); err != nil {
 				return err
 			}
 
-			return editItem(r, args[0], task.ItemPatch{Status: task.Some(args[1]), IfStatus: *was})
+			return editItem(r, args[0], task.ItemPatch{Status: task.Some(args[1]), IfStatus: was})
 		}
 	},
 }
