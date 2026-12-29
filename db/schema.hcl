@@ -1,49 +1,27 @@
-# Database schema for tasks
-# Managed by Atlas CLI - https://atlasgo.io
-
+// The projects, items and their history. CI applies this schema with Atlas
+// before each deploy. The model is in docs/adr/0001.
 schema "tasks" {}
 
-# Enums
-
-enum "schedule_type" {
-  schema = schema.tasks
-
-  values = ["fixed", "completion"]
-}
-
-enum "frequency" {
-  schema = schema.tasks
-
-  values = ["daily", "weekly", "monthly", "yearly"]
-}
-
-enum "task_action" {
-  schema = schema.tasks
-
-  values = [
-    "created",
-    "updated",
-    "completed",
-    "uncompleted",
-    "deferred",
-    "undeferred",
-    "deleted"
-  ]
-}
-
-# Tables
-
+// A tree of projects. The address of a project is the slugs from the top,
+// such as "keyforge/amasser".
 table "projects" {
   schema = schema.tasks
 
   column "id" {
-    type    = uuid
-    null    = false
-    default = sql("gen_random_uuid()")
+    type = bigint
+    null = false
+    identity {
+      generated = ALWAYS
+    }
   }
 
-  column "user_id" {
-    type = uuid
+  column "parent_id" {
+    type = bigint
+    null = true
+  }
+
+  column "slug" {
+    type = text
     null = false
   }
 
@@ -53,27 +31,38 @@ table "projects" {
   }
 
   column "description" {
-    type = text
-    null = true
-  }
-
-  column "color" {
-    type = text
-    null = true
-  }
-
-  column "parent_project_id" {
-    type = uuid
-    null = true
-  }
-
-  column "sort_order" {
-    type    = integer
+    type    = text
     null    = false
-    default = 0
+    default = ""
+  }
+
+  // 1 is the highest.
+  column "priority" {
+    type    = smallint
+    null    = false
+    default = 3
+  }
+
+  // private hides the project and every project below it from the agent
+  // token (docs/adr/0002).
+  column "visibility" {
+    type    = text
+    null    = false
+    default = "private"
+  }
+
+  column "archived_at" {
+    type = timestamptz
+    null = true
   }
 
   column "created_at" {
+    type    = timestamptz
+    null    = false
+    default = sql("now()")
+  }
+
+  column "updated_at" {
     type    = timestamptz
     null    = false
     default = sql("now()")
@@ -83,138 +72,104 @@ table "projects" {
     columns = [column.id]
   }
 
-  foreign_key "fk_parent_project" {
-    columns     = [column.parent_project_id]
-    ref_columns = [table.projects.column.id]
-    on_delete   = SET_NULL
+  foreign_key "projects_parent_fk" {
+    columns     = [column.parent_id]
+    ref_columns = [column.id]
+    on_delete   = RESTRICT
   }
 
-  index "idx_projects_user_id" {
-    columns = [column.user_id]
-  }
-
-  index "idx_projects_user_id_name" {
-    columns = [column.user_id, column.name]
+  index "projects_parent_slug" {
     unique  = true
+    columns = [column.parent_id, column.slug]
   }
 
-  index "idx_projects_parent_project_id" {
-    columns = [column.parent_project_id]
+  // A NULL parent is never equal to another, so the top level has its own
+  // index.
+  index "projects_top_slug" {
+    unique  = true
+    columns = [column.slug]
+    where   = "parent_id IS NULL"
   }
 
+  check "projects_slug_check" {
+    expr = "slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'"
+  }
+
+  check "projects_priority_check" {
+    expr = "priority BETWEEN 1 AND 4"
+  }
+
+  check "projects_visibility_check" {
+    expr = "visibility IN ('private', 'agents')"
+  }
+
+  check "projects_parent_check" {
+    expr = "parent_id <> id"
+  }
 }
 
-table "contexts" {
+// The text of a milestone. An item names its milestone by number, so a
+// milestone without a text has no row.
+table "milestones" {
   schema = schema.tasks
 
-  column "id" {
-    type    = uuid
-    null    = false
-    default = sql("gen_random_uuid()")
-  }
-
-  column "user_id" {
-    type = uuid
+  column "project_id" {
+    type = bigint
     null = false
   }
 
-  column "name" {
-    type = text
-    null = false
-  }
-
-  column "color" {
-    type = text
-    null = true
-  }
-
-  column "sort_order" {
-    type    = integer
-    null    = false
-    default = 0
-  }
-
-  column "created_at" {
-    type    = timestamptz
-    null    = false
-    default = sql("now()")
-  }
-
-  primary_key {
-    columns = [column.id]
-  }
-
-  index "idx_contexts_user_id" {
-    columns = [column.user_id]
-  }
-
-}
-
-table "context_time_windows" {
-  schema = schema.tasks
-
-  column "id" {
-    type    = uuid
-    null    = false
-    default = sql("gen_random_uuid()")
-  }
-
-  column "context_id" {
-    type = uuid
-    null = false
-  }
-
-  # 0=Sunday, 6=Saturday
-  column "day_of_week" {
+  column "number" {
     type = integer
     null = false
   }
 
-  column "start_time" {
-    type = time
-    null = false
+  column "title" {
+    type    = text
+    null    = false
+    default = ""
   }
 
-  column "end_time" {
-    type = time
-    null = false
+  column "description" {
+    type    = text
+    null    = false
+    default = ""
+  }
+
+  column "updated_at" {
+    type    = timestamptz
+    null    = false
+    default = sql("now()")
   }
 
   primary_key {
-    columns = [column.id]
+    columns = [column.project_id, column.number]
   }
 
-  foreign_key "fk_context" {
-    columns     = [column.context_id]
-    ref_columns = [table.contexts.column.id]
+  foreign_key "milestones_project_fk" {
+    columns     = [column.project_id]
+    ref_columns = [table.projects.column.id]
     on_delete   = CASCADE
   }
 
-  index "idx_context_time_windows_context_id" {
-    columns = [column.context_id]
+  check "milestones_number_check" {
+    expr = "number > 0"
   }
-
-  check "valid_day_of_week" {
-    expr = "day_of_week >= 0 AND day_of_week <= 6"
-  }
-
-  check "valid_time_range" {
-    expr = "start_time < end_time"
-  }
-
 }
 
-table "tasks" {
+// One piece of work. People see the number as T-12.
+table "items" {
   schema = schema.tasks
 
-  column "id" {
-    type    = uuid
-    null    = false
-    default = sql("gen_random_uuid()")
+  column "number" {
+    type = bigint
+    null = false
+    identity {
+      generated = ALWAYS
+    }
   }
 
-  column "user_id" {
-    type = uuid
+  column "project_id" {
+    type = bigint
     null = false
   }
 
@@ -223,421 +178,326 @@ table "tasks" {
     null = false
   }
 
-  column "project_id" {
-    type = uuid
-    null = true
-  }
-
-  # 1-4 priority, higher = more important
-  column "priority" {
-    type    = integer
-    null    = false
-    default = 2
-  }
-
-  column "due_date" {
-    type = date
-    null = true
-  }
-
-  column "deferred_until" {
-    type = timestamptz
-    null = true
-  }
-
-  column "completed_at" {
-    type = timestamptz
-    null = true
-  }
-
-  # Soft delete flag
-  column "deleted_at" {
-    type = timestamptz
-    null = true
-  }
-
-  column "created_at" {
-    type    = timestamptz
-    null    = false
-    default = sql("now()")
-  }
-
-  column "updated_at" {
-    type    = timestamptz
-    null    = false
-    default = sql("now()")
-  }
-
-  primary_key {
-    columns = [column.id]
-  }
-
-  foreign_key "fk_project" {
-    columns     = [column.project_id]
-    ref_columns = [table.projects.column.id]
-    on_delete   = SET_NULL
-  }
-
-  index "idx_tasks_project_id" {
-    columns = [column.project_id]
-  }
-
-  index "idx_tasks_due_date" {
-    columns = [column.due_date]
-  }
-
-  index "idx_tasks_completed_at" {
-    columns = [column.completed_at]
-  }
-
-  index "idx_tasks_user_id" {
-    columns = [column.user_id]
-  }
-
-  index "idx_tasks_deleted_at" {
-    columns = [column.deleted_at]
-  }
-
-  check "valid_priority" {
-    expr = "priority >= 1 AND priority <= 4"
-  }
-
-  check "valid_title_length" {
-    expr = "length(title) <= 500"
-  }
-
-}
-
-table "recurrence_rules" {
-  schema = schema.tasks
-
-  column "id" {
-    type    = uuid
-    null    = false
-    default = sql("gen_random_uuid()")
-  }
-
-  column "task_id" {
-    type = uuid
-    null = false
-  }
-
-  # 'fixed' or 'completion'
-  column "schedule_type" {
-    type = enum.schedule_type
-    null = false
-  }
-
-  # For fixed schedules: 'daily', 'weekly', 'monthly', 'yearly'
-  column "frequency" {
-    type = enum.frequency
-    null = true
-  }
-
-  # Every N days/weeks/months/years
-  column "interval" {
-    type    = integer
-    null    = false
-    default = 1
-  }
-
-  # [0-6] for weekly (0=Sunday)
-  column "days_of_week" {
-    type = sql("integer[]")
-    null = true
-  }
-
-  # 1-31 for monthly
-  column "day_of_month" {
-    type = integer
-    null = true
-  }
-
-  # 1-12 for yearly
-  column "month_of_year" {
-    type = integer
-    null = true
-  }
-
-  # For completion-based schedules
-  column "days_after_completion" {
-    type = integer
-    null = true
-  }
-
-  column "created_at" {
-    type    = timestamptz
-    null    = false
-    default = sql("now()")
-  }
-
-  primary_key {
-    columns = [column.id]
-  }
-
-  foreign_key "fk_task" {
-    columns     = [column.task_id]
-    ref_columns = [table.tasks.column.id]
-    on_delete   = CASCADE
-  }
-
-  index "idx_recurrence_rules_task_id" {
-    columns = [column.task_id]
-  }
-
-  # Ensure only one rule per task
-  index "idx_recurrence_rules_task_unique" {
-    columns = [column.task_id]
-    unique  = true
-  }
-
-  check "valid_interval" {
-    expr = "interval >= 1"
-  }
-
-  check "valid_day_of_month" {
-    expr = "day_of_month IS NULL OR (day_of_month >= 1 AND day_of_month <= 31)"
-  }
-
-  check "valid_month_of_year" {
-    expr = "month_of_year IS NULL OR (month_of_year >= 1 AND month_of_year <= 12)"
-  }
-
-  check "valid_days_after_completion" {
-    expr = "days_after_completion IS NULL OR days_after_completion >= 1"
-  }
-
-  # Fixed schedules require frequency
-  check "fixed_requires_frequency" {
-    expr = "schedule_type::text != 'fixed' OR frequency IS NOT NULL"
-  }
-
-  # Completion-based schedules require days_after_completion
-  check "completion_requires_days" {
-    expr = "schedule_type::text != 'completion' OR days_after_completion IS NOT NULL"
-  }
-
-}
-
-table "saved_filters" {
-  schema = schema.tasks
-
-  column "id" {
-    type    = uuid
-    null    = false
-    default = sql("gen_random_uuid()")
-  }
-
-  column "user_id" {
-    type = uuid
-    null = false
-  }
-
-  column "name" {
-    type = text
-    null = false
-  }
-
-  column "color" {
-    type = text
-    null = true
-  }
-
-  # JSON filter definition
-  column "filter" {
-    type = jsonb
-    null = false
-  }
-
-  column "created_at" {
-    type    = timestamptz
-    null    = false
-    default = sql("now()")
-  }
-
-  primary_key {
-    columns = [column.id]
-  }
-
-  index "idx_saved_filters_user_id" {
-    columns = [column.user_id]
-  }
-
-}
-
-table "task_history" {
-  schema = schema.tasks
-
-  column "id" {
-    type    = uuid
-    null    = false
-    default = sql("gen_random_uuid()")
-  }
-
-  column "user_id" {
-    type = uuid
-    null = false
-  }
-
-  column "task_id" {
-    type = uuid
-    null = false
-  }
-
-  column "action" {
-    type = enum.task_action
-    null = false
-  }
-
-  # Action-specific data (old value, new value, etc.)
-  column "details" {
-    type = jsonb
-    null = true
-  }
-
-  column "created_at" {
-    type    = timestamptz
-    null    = false
-    default = sql("now()")
-  }
-
-  primary_key {
-    columns = [column.id]
-  }
-
-  foreign_key "fk_task" {
-    columns     = [column.task_id]
-    ref_columns = [table.tasks.column.id]
-    on_delete   = CASCADE
-  }
-
-  index "idx_task_history_task_id" {
-    columns = [column.task_id]
-  }
-
-  index "idx_task_history_user_id" {
-    columns = [column.user_id]
-  }
-
-  index "idx_task_history_created_at" {
-    columns = [column.created_at]
-  }
-
-}
-
-table "project_contexts" {
-  schema = schema.tasks
-
-  column "project_id" {
-    type = uuid
-    null = false
-  }
-
-  column "context_id" {
-    type = uuid
-    null = false
-  }
-
-  primary_key {
-    columns = [column.project_id, column.context_id]
-  }
-
-  foreign_key "fk_project" {
-    columns     = [column.project_id]
-    ref_columns = [table.projects.column.id]
-    on_delete   = CASCADE
-  }
-
-  foreign_key "fk_context" {
-    columns     = [column.context_id]
-    ref_columns = [table.contexts.column.id]
-    on_delete   = CASCADE
-  }
-
-  index "idx_project_contexts_context_id" {
-    columns = [column.context_id]
-  }
-
-}
-
-table "task_contexts" {
-  schema = schema.tasks
-
-  column "task_id" {
-    type = uuid
-    null = false
-  }
-
-  column "context_id" {
-    type = uuid
-    null = false
-  }
-
-  primary_key {
-    columns = [column.task_id, column.context_id]
-  }
-
-  foreign_key "fk_task" {
-    columns     = [column.task_id]
-    ref_columns = [table.tasks.column.id]
-    on_delete   = CASCADE
-  }
-
-  foreign_key "fk_context" {
-    columns     = [column.context_id]
-    ref_columns = [table.contexts.column.id]
-    on_delete   = CASCADE
-  }
-
-  index "idx_task_contexts_context_id" {
-    columns = [column.context_id]
-  }
-
-}
-
-table "user_next_selection" {
-  schema = schema.tasks
-
-  column "user_id" {
-    type = uuid
-    null = false
-  }
-
-  column "task_id" {
-    type = uuid
-    null = true
-  }
-
-  column "selected_at" {
-    type    = timestamptz
-    null    = false
-    default = sql("now()")
-  }
-
-  primary_key {
-    columns = [column.user_id]
-  }
-
-  foreign_key "fk_task" {
-    columns     = [column.task_id]
-    ref_columns = [table.tasks.column.id]
-    on_delete   = SET_NULL
-  }
-
-}
-
-table "user_settings" {
-  schema = schema.tasks
-
-  column "user_id" {
-    type = uuid
-    null = false
-  }
-
-  column "timezone" {
+  column "body" {
     type    = text
     null    = false
-    default = "UTC"
+    default = ""
+  }
+
+  // NULL is the backlog.
+  column "milestone" {
+    type = integer
+    null = true
+  }
+
+  column "status" {
+    type    = text
+    null    = false
+    default = "idea"
+  }
+
+  // 1 is the highest.
+  column "priority" {
+    type    = smallint
+    null    = false
+    default = 3
+  }
+
+  column "source" {
+    type = text
+    null = false
+  }
+
+  column "created_at" {
+    type    = timestamptz
+    null    = false
+    default = sql("now()")
+  }
+
+  column "updated_at" {
+    type    = timestamptz
+    null    = false
+    default = sql("now()")
+  }
+
+  // The first time that the item was active.
+  column "started_at" {
+    type = timestamptz
+    null = true
+  }
+
+  column "closed_at" {
+    type = timestamptz
+    null = true
+  }
+
+  primary_key {
+    columns = [column.number]
+  }
+
+  foreign_key "items_project_fk" {
+    columns     = [column.project_id]
+    ref_columns = [table.projects.column.id]
+    on_delete   = RESTRICT
+  }
+
+  index "items_project_status" {
+    columns = [column.project_id, column.status]
+  }
+
+  check "items_title_check" {
+    expr = "title <> ''"
+  }
+
+  check "items_milestone_check" {
+    expr = "milestone > 0"
+  }
+
+  check "items_status_check" {
+    expr = "status IN ('idea', 'ready', 'active', 'waiting', 'in_review', 'done', 'dropped')"
+  }
+
+  check "items_priority_check" {
+    expr = "priority BETWEEN 1 AND 4"
+  }
+
+  check "items_source_check" {
+    expr = "source IN ('user', 'agent', 'system')"
+  }
+
+  check "items_closed_check" {
+    expr = "(status IN ('done', 'dropped')) = (closed_at IS NOT NULL)"
+  }
+}
+
+// blocker must be done or dropped before item can start.
+table "item_blockers" {
+  schema = schema.tasks
+
+  column "item" {
+    type = bigint
+    null = false
+  }
+
+  column "blocker" {
+    type = bigint
+    null = false
+  }
+
+  column "created_at" {
+    type    = timestamptz
+    null    = false
+    default = sql("now()")
+  }
+
+  primary_key {
+    columns = [column.item, column.blocker]
+  }
+
+  foreign_key "item_blockers_item_fk" {
+    columns     = [column.item]
+    ref_columns = [table.items.column.number]
+    on_delete   = CASCADE
+  }
+
+  foreign_key "item_blockers_blocker_fk" {
+    columns     = [column.blocker]
+    ref_columns = [table.items.column.number]
+    on_delete   = CASCADE
+  }
+
+  index "item_blockers_blocker" {
+    columns = [column.blocker]
+  }
+
+  check "item_blockers_self_check" {
+    expr = "item <> blocker"
+  }
+}
+
+// Append only: the service never updates or deletes a note.
+table "item_notes" {
+  schema = schema.tasks
+
+  column "id" {
+    type = bigint
+    null = false
+    identity {
+      generated = ALWAYS
+    }
+  }
+
+  column "item" {
+    type = bigint
+    null = false
+  }
+
+  // The token that wrote the note: user is the owner token.
+  column "author" {
+    type = text
+    null = false
+  }
+
+  column "kind" {
+    type    = text
+    null    = false
+    default = "note"
+  }
+
+  column "body" {
+    type = text
+    null = false
+  }
+
+  column "created_at" {
+    type    = timestamptz
+    null    = false
+    default = sql("now()")
+  }
+
+  primary_key {
+    columns = [column.id]
+  }
+
+  foreign_key "item_notes_item_fk" {
+    columns     = [column.item]
+    ref_columns = [table.items.column.number]
+    on_delete   = RESTRICT
+  }
+
+  index "item_notes_item" {
+    columns = [column.item]
+  }
+
+  check "item_notes_author_check" {
+    expr = "author IN ('user', 'agent')"
+  }
+
+  check "item_notes_kind_check" {
+    expr = "kind IN ('note', 'spec', 'result')"
+  }
+
+  check "item_notes_body_check" {
+    expr = "body <> ''"
+  }
+}
+
+// The commits, pull requests, deploys, threads and pages of an item.
+table "item_refs" {
+  schema = schema.tasks
+
+  column "id" {
+    type = bigint
+    null = false
+    identity {
+      generated = ALWAYS
+    }
+  }
+
+  column "item" {
+    type = bigint
+    null = false
+  }
+
+  column "kind" {
+    type = text
+    null = false
+  }
+
+  column "repo" {
+    type    = text
+    null    = false
+    default = ""
+  }
+
+  column "ref" {
+    type = text
+    null = false
+  }
+
+  column "url" {
+    type    = text
+    null    = false
+    default = ""
+  }
+
+  column "created_at" {
+    type    = timestamptz
+    null    = false
+    default = sql("now()")
+  }
+
+  primary_key {
+    columns = [column.id]
+  }
+
+  foreign_key "item_refs_item_fk" {
+    columns     = [column.item]
+    ref_columns = [table.items.column.number]
+    on_delete   = CASCADE
+  }
+
+  index "item_refs_unique" {
+    unique  = true
+    columns = [column.item, column.kind, column.repo, column.ref]
+  }
+
+  check "item_refs_kind_check" {
+    expr = "kind IN ('commit', 'pr', 'deploy', 'thread', 'url')"
+  }
+
+  check "item_refs_ref_check" {
+    expr = "ref <> ''"
+  }
+}
+
+// The total cost of an item for each thread and model. A thread sends its new
+// total, and it replaces the old one.
+table "item_costs" {
+  schema = schema.tasks
+
+  column "item" {
+    type = bigint
+    null = false
+  }
+
+  column "thread" {
+    type = text
+    null = false
+  }
+
+  column "provider" {
+    type = text
+    null = false
+  }
+
+  column "model" {
+    type = text
+    null = false
+  }
+
+  column "input_tokens" {
+    type    = bigint
+    null    = false
+    default = 0
+  }
+
+  column "output_tokens" {
+    type    = bigint
+    null    = false
+    default = 0
+  }
+
+  column "cached_tokens" {
+    type    = bigint
+    null    = false
+    default = 0
+  }
+
+  column "usd" {
+    type    = numeric(12, 6)
+    null    = false
+    default = 0
   }
 
   column "updated_at" {
@@ -647,6 +507,16 @@ table "user_settings" {
   }
 
   primary_key {
-    columns = [column.user_id]
+    columns = [column.item, column.thread, column.provider, column.model]
+  }
+
+  foreign_key "item_costs_item_fk" {
+    columns     = [column.item]
+    ref_columns = [table.items.column.number]
+    on_delete   = CASCADE
+  }
+
+  check "item_costs_positive_check" {
+    expr = "input_tokens >= 0 AND output_tokens >= 0 AND cached_tokens >= 0 AND usd >= 0"
   }
 }
