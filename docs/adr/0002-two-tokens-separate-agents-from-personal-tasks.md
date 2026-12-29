@@ -28,3 +28,5 @@ owner token sees all of them.**
 
 - Both tokens are in Secret Manager. OpenTofu makes them.
 - A leaked agent token can read and change the agent projects. It cannot reach the personal tasks.
+- An agent can confirm the name of a private project, because a new project with the same path gets
+  a conflict (status 409). We accept it.

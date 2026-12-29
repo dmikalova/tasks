@@ -72,6 +72,25 @@ variable wins over it. The server does not start without all three values.
 CI also reads `DATABASE_URL_SESSION` from the secret to apply `db/schema.hcl`.
 `PORT` sets the port. The default is 8080.
 
+## Move from the old schema
+
+The old app has other tables with the same names. Atlas cannot change them, so
+the deploy fails until they are gone.
+
+**Warning:** this SQL deletes all the data of the old app.
+
+Run it one time, before the first deploy, as the role `tasks-role`:
+
+```sql
+BEGIN;
+DROP TABLE tasks.user_settings, tasks.user_next_selection, tasks.task_contexts,
+  tasks.project_contexts, tasks.task_history, tasks.saved_filters,
+  tasks.recurrence_rules, tasks.tasks, tasks.context_time_windows,
+  tasks.contexts, tasks.projects;
+DROP TYPE tasks.schedule_type, tasks.frequency, tasks.task_action;
+COMMIT;
+```
+
 ## Development
 
 ```bash

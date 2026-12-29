@@ -32,10 +32,12 @@ generated file.
   Give each new query that reads items `w.tree.ids()` or a scope of the tree.
   Add each new route to `TestAPrivateItemDoesNotExist` or
   `TestNoAnswerNamesAPrivateItem`.
-- **Two answers can still show that something exists.** A path that a private
-  project has is "not available" to an agent. The item numbers have gaps.
+- **Three answers can still show that something exists.** A path that a private
+  project has is "not available" to an agent. An agent cannot move or archive
+  a project with a private project below it. The item numbers have gaps.
 - **A private item cannot block an item that agents see.** The agent would
-  not see why the item waits. Set the item to `waiting`.
+  not see why the item waits. Set the item to `waiting`. Run each edit that
+  can hide an open blocker in `keepBlockers`.
 - **The words of the user stay.** The agent token cannot change the title or
   the body of an item with the source `user`.
 - **Notes are append only.** Do not add a route that changes or removes one.
@@ -44,6 +46,8 @@ generated file.
 - **An error has a hint.** Use `task.Error`, and tell the next step.
 - **Never log a token.** An error of the configuration names the key only.
 - **`/health` does not read the database.**
+- **The page renders a limited size of Markdown.** goldmark is quadratic for
+  some texts. Render each text of a user or an agent with `prose`.
 - **The page changes nothing.** A form that changes data needs the same-origin
   check in `pages`.
 
