@@ -8,7 +8,7 @@ tool github.com/a-h/templ/cmd/templ
 
 require (
 	github.com/a-h/templ v0.3.1118
-	github.com/dmikalova/mklv-ui v0.92.0
+	github.com/dmikalova/mklv-ui v0.96.2
 	github.com/dmikalova/project-standards v1.54.1
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/magefile/mage v1.17.2
