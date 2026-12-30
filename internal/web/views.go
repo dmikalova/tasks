@@ -143,6 +143,15 @@ func milestoneText(m *int) string {
 	return "milestone " + strconv.Itoa(*m)
 }
 
+// subtaskText tells how many subtasks are closed.
+func subtaskText(it task.Item) string {
+	return fmt.Sprintf(
+		"%d of %d subtasks closed",
+		it.ClosedSubtasks,
+		it.OpenSubtasks+it.ClosedSubtasks,
+	)
+}
+
 func usd(v float64) string { return fmt.Sprintf("$%.2f", v) }
 
 // tokens shortens a count, such as 1.2M.

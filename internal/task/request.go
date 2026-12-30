@@ -76,7 +76,7 @@ type MilestoneText struct {
 
 // NewItem is the request to add an item.
 type NewItem struct {
-	Project   string `json:"project"`
+	Project   string `json:"project,omitempty"`
 	Title     string `json:"title"`
 	Body      string `json:"body,omitempty"`
 	Milestone *int   `json:"milestone,omitempty"`
@@ -86,6 +86,9 @@ type NewItem struct {
 	Priority int `json:"priority,omitempty"`
 	// Source "" is the caller.
 	Source string `json:"source,omitempty"`
+	// Parent makes the item a subtask, with the project and the milestone of
+	// the parent.
+	Parent string `json:"parent,omitempty"`
 }
 
 // ItemPatch is the request to change an item.
@@ -97,6 +100,9 @@ type ItemPatch struct {
 	Status    Opt[string] `json:"status,omitzero"`
 	Priority  Opt[int]    `json:"priority,omitzero"`
 	Source    Opt[string] `json:"source,omitzero"`
+	// Parent makes the item a subtask of another one. Null makes it an item of
+	// its own.
+	Parent Opt[string] `json:"parent,omitzero"`
 	// IfStatus makes the change only if the item has this status now, so two
 	// threads cannot claim one item.
 	IfStatus Opt[string] `json:"if_status,omitzero"`

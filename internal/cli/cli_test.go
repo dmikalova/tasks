@@ -96,6 +96,18 @@ func TestRequests(t *testing.T) {
 			args: []string{"edit", "T-12", "--milestone", "none", "--body", ""},
 			want: "PATCH /api/items/T-12", body: `{"body":"","milestone":null}`,
 		},
+		"add a subtask": {
+			args: []string{"add", "A part", "--parent", "T-12"},
+			want: "POST /api/items", body: `{"title":"A part","parent":"T-12"}`,
+		},
+		"edit the parent": {
+			args: []string{"edit", "T-13", "--parent", "T-12"},
+			want: "PATCH /api/items/T-13", body: `{"parent":"T-12"}`,
+		},
+		"edit, no parent": {
+			args: []string{"edit", "T-13", "--parent", "none"},
+			want: "PATCH /api/items/T-13", body: `{"parent":null}`,
+		},
 		"status": {
 			args: []string{"status", "t-12", "active", "--if", "ready"},
 			want: "PATCH /api/items/T-12", body: `{"status":"active","if_status":"ready"}`,
@@ -310,14 +322,14 @@ func TestEnvironment(t *testing.T) {
 
 func TestOutput(t *testing.T) {
 	const items = `{"total":3,"items":[
-		{"id":"T-1","project":"den","title":"First","status":"ready","priority":1,"milestone":2,"open_blockers":[]},
+		{"id":"T-1","project":"den","title":"First","status":"ready","priority":1,"milestone":2,"open_blockers":[],"open_subtasks":2,"closed_subtasks":1},
 		{"id":"T-10","project":"keyforge/amasser","title":"Second","status":"in_review","priority":3,
-		 "milestone":null,"open_blockers":["T-1"]}]}`
+		 "milestone":null,"open_blockers":["T-1"],"parent":"T-4"}]}`
 
 	a := newAPI(t, http.StatusOK, items)
 
-	want := `  T-1   ready      P1  M2       den               First
-  T-10  in_review  P3  backlog  keyforge/amasser  Second (blocked by T-1)
+	want := `  T-1   ready      P1  M2       den               First (1 of 3 subtasks closed)
+  T-10  in_review  P3  backlog  keyforge/amasser  Second (subtask of T-4) (blocked by T-1)
 2 of 3 items. See more with --offset
 `
 	if r := a.tasks("", "list"); r.out != want {
@@ -335,6 +347,7 @@ func TestShow(t *testing.T) {
 		http.StatusOK,
 		`{"id":"T-12","project":"den","title":"First","status":"active","priority":1,
 		"source":"user","body":"The text","created_at":"2026-12-28T10:00:00Z","started_at":"2026-12-28T11:00:00Z",
+		"parent":"T-4","subtasks":[{"id":"T-14","title":"Part","status":"ready"}],
 		"blocked_by":[{"id":"T-9","title":"Other","status":"done"}],
 		"refs":[{"kind":"commit","repo":"den","ref":"abc"}],
 		"notes":[{"author":"agent","kind":"result","body":"It works","created_at":"2026-12-28T12:00:00Z"}],
@@ -344,6 +357,7 @@ func TestShow(t *testing.T) {
 	r := a.tasks("", "show", "T-12")
 	for _, text := range []string{
 		"T-12 First\n", "from user", "started 2026-12-28 11:00Z", "blocked by T-9 (done) Other",
+		"subtask of T-4\n", "subtask T-14 (ready) Part",
 		"\nThe text\n", "commit den abc", "result by agent:\nIt works", "Cost: $1.50", "anthropic opus",
 	} {
 		if !strings.Contains(r.out, text) {

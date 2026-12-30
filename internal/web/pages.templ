@@ -76,13 +76,19 @@ templ group(g ProjectGroup) {
 templ list(items []task.Item, project bool) {
 	<ul class="items">
 		for _, it := range items {
-			<li>
+			<li class={ templ.KV("subtask", it.Parent != "") }>
 				<a class="item" href={ templ.SafeURL(itemURL(it.ID)) }>
 					<span class="id">{ it.ID }</span>
 					<span class="title">
 						{ it.Title }
 						if project {
 							<span class="where">{ it.Project }</span>
+						}
+						if it.Parent != "" {
+							<span class="where">subtask of { it.Parent }</span>
+						}
+						if it.OpenSubtasks+it.ClosedSubtasks > 0 {
+							<span class="where">{ subtaskText(it) }</span>
 						}
 						for _, b := range it.OpenBlockers {
 							<span class="where">blocked by { b }</span>
@@ -128,6 +134,9 @@ templ item(d task.Detail, p *prose) {
 				<span>priority { d.Priority }</span>
 				<span>{ milestoneText(d.Milestone) }</span>
 				<span>from { d.Source }</span>
+				if d.Parent != "" {
+					<span>subtask of <a href={ templ.SafeURL(itemURL(d.Parent)) }>{ d.Parent }</a></span>
+				}
 				<span>added { day(d.CreatedAt) }</span>
 				if d.StartedAt != nil {
 					<span>started { day(*d.StartedAt) }</span>
@@ -141,6 +150,7 @@ templ item(d task.Detail, p *prose) {
 					@p.text(d.Body)
 				</section>
 			}
+			@links("Subtasks", d.Subtasks)
 			@links("Blocked by", d.BlockedBy)
 			@links("Blocks", d.Blocks)
 			@refs(d.Refs)

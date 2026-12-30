@@ -300,6 +300,10 @@ func (w work) mayBlock(ctx context.Context, item, by task.Item) error {
 		}
 	}
 
+	if by.ID == item.Parent {
+		return parentBlocks(item.ID, by.ID)
+	}
+
 	if w.tree.byPath[by.Project].private && !w.tree.byPath[item.Project].private {
 		return &task.Error{
 			Kind:    task.Invalid,

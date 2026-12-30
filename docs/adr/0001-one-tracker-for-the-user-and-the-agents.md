@@ -28,6 +28,8 @@ person uses the page.**
   of a project includes milestone 1 of each project below it.
 - **Item**: a title, a long Markdown body, a project, a milestone or none, a status, a priority, a
   source, and the items that block it. An item without a milestone is backlog.
+- **Subtask**: an item with a parent. It has the project and the milestone of its parent. There is
+  one level: a subtask has no subtasks. A parent closes after all its subtasks.
 - **Note**: dated text on an item. Notes are never changed or removed.
 - **Ref**: a commit, pull request, deploy or thread of an item.
 - **Cost**: tokens and USD of an item, for each thread and model.
@@ -47,7 +49,7 @@ person uses the page.**
 ### Order of the next items
 
 Open items that nothing blocks, by: project priority, milestone (none is last), item priority, then
-number.
+number. A subtask is not in this list. Its parent stands for it.
 
 ## Consequences
 

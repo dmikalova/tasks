@@ -200,12 +200,16 @@ func (m MilestoneText) Validate() error {
 
 // Validate checks the request.
 func (n NewItem) Validate() error {
-	if n.Project == "" {
+	if n.Parent != "" {
+		if err := n.validateSubtask(); err != nil {
+			return err
+		}
+	} else if n.Project == "" {
 		return invalid("Name the project, such as: -p keyforge/amasser", "the item has no project")
 	}
 
 	err := first(
-		CheckPath(n.Project),
+		orZero(n.Project, "", CheckPath),
 		title(n.Title),
 		text("body", n.Body, maxText),
 		orZero(n.Status, "", status),
@@ -219,6 +223,41 @@ func (n NewItem) Validate() error {
 	return milestone(*n.Milestone)
 }
 
+func (n NewItem) validateSubtask() error {
+	if n.Project != "" || n.Milestone != nil {
+		return ownPlace()
+	}
+
+	return itemID(n.Parent)
+}
+
+func (p ItemPatch) validateParent() error {
+	if !p.Parent.Set || p.Parent.Null {
+		return nil
+	}
+
+	if p.Project.Set || p.Milestone.Set {
+		return ownPlace()
+	}
+
+	return itemID(p.Parent.Value)
+}
+
+func ownPlace() error {
+	return invalid(
+		"Leave out the project and the milestone",
+		"a subtask has the project and the milestone of its parent",
+	)
+}
+
+func itemID(s string) error {
+	if _, ok := ParseID(s); !ok {
+		return invalid("Give an item such as T-12", "the parent %s is not an item", quote(s))
+	}
+
+	return nil
+}
+
 // Validate checks the request.
 func (p ItemPatch) Validate() error {
 	err := first(
@@ -229,6 +268,7 @@ func (p ItemPatch) Validate() error {
 		ifSet("priority", p.Priority, priority),
 		ifSet("source", p.Source, source),
 		ifSet("if_status", p.IfStatus, status),
+		p.validateParent(),
 	)
 	if err != nil || !p.Milestone.Set || p.Milestone.Null {
 		return err

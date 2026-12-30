@@ -108,6 +108,10 @@ h3 {
   border-top: 1px solid var(--outline-variant);
 }
 
+.items .subtask {
+  padding-inline-start: 1.5rem;
+}
+
 .item {
   display: grid;
   grid-template-columns: 3.5rem minmax(0, 1fr) auto;

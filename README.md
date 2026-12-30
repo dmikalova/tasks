@@ -20,6 +20,7 @@ go install github.com/dmikalova/tasks/cmd/tasks@latest
 ```bash
 tasks next keyforge
 tasks status T-12 active --if ready
+tasks add "Add the retry" --parent T-12
 tasks note T-12 "The API returns 429 after 100 requests."
 ```
 
@@ -36,7 +37,7 @@ hint tells the next step.
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `GET /api/next`                        | `project`, `limit` (10)                                                                                      |
 | `GET /api/items`                       | `project`, `milestone` (a number or `none`), `status` (`ready,active`), `open`, `q`, `limit` (200), `offset` |
-| `POST /api/items`                      | `project`, `title`, `body`, `milestone`, `status`, `priority`, `source`                                      |
+| `POST /api/items`                      | `project`, `title`, `body`, `milestone`, `status`, `priority`, `source`, `parent`                            |
 | `GET /api/items/{id}`                  |                                                                                                              |
 | `PATCH /api/items/{id}`                | The fields of `POST`, and `if_status`                                                                        |
 | `POST /api/items/{id}/notes`           | `kind` (`note`, `spec`, `result`), `body`                                                                    |
@@ -55,6 +56,13 @@ hint tells the next step.
 - A patch with `if_status` changes only an item that has this status. If not,
   the answer is 409 with the current `status`. A thread claims an item with
   `{"status": "active", "if_status": "ready"}`.
+- `"parent": "T-12"` makes an item a subtask. Do not send `project` or
+  `milestone` with it: a subtask has those of its parent, and moves with it.
+  `"parent": null` makes it an item of its own.
+- An item with an open subtask cannot get the status `done` or `dropped`. The
+  answer is 409.
+- `GET /api/next` shows the parent in `next`, not its subtasks. A subtask that
+  waits for the user or that is active shows in its own section.
 - A cost is the total of the thread. A new total replaces the old one.
 - A ref with the same `kind`, `repo` and `ref` is not added again.
 

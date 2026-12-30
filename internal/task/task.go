@@ -151,6 +151,11 @@ type Item struct {
 	Status    string `json:"status"`
 	Priority  int    `json:"priority"`
 	Source    string `json:"source"`
+	// Parent is the ID of the item that this one is a subtask of, or "".
+	Parent string `json:"parent,omitempty"`
+	// OpenSubtasks and ClosedSubtasks count the subtasks.
+	OpenSubtasks   int `json:"open_subtasks"`
+	ClosedSubtasks int `json:"closed_subtasks"`
 	// OpenBlockers are the IDs of the items that still block this one.
 	OpenBlockers []string   `json:"open_blockers"`
 	CreatedAt    time.Time  `json:"created_at"`
@@ -162,6 +167,7 @@ type Item struct {
 // Detail is an item with everything that belongs to it.
 type Detail struct {
 	Item
+	Subtasks  []Brief `json:"subtasks"`
 	BlockedBy []Brief `json:"blocked_by"`
 	Blocks    []Brief `json:"blocks"`
 	Notes     []Note  `json:"notes"`

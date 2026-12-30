@@ -38,6 +38,9 @@ generated file.
 - **A private item cannot block an item that agents see.** The agent would
   not see why the item waits. Set the item to `waiting`. Run each edit that
   can hide an open blocker in `keepBlockers`.
+- **A subtask is where its parent is.** `Store.EditItem` keeps the project and
+  the milestone equal, so an agent sees both or neither. Do not write
+  `project_id`, `milestone` or `parent` another way.
 - **The words of the user stay.** The agent token cannot change the title or
   the body of an item with the source `user`.
 - **Notes are append only.** Do not add a route that changes or removes one.

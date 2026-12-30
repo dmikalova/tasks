@@ -98,7 +98,7 @@ var listCommand = &command{
 var showCommand = &command{
 	name:    "show",
 	args:    "ITEM",
-	summary: "Show an item with its notes, refs, blockers and costs",
+	summary: "Show an item with its subtasks, notes, refs, blockers and costs",
 	example: "tasks show T-12",
 	setup: func(*flags) func(*run, []string) error {
 		return func(r *run, args []string) error {
@@ -172,7 +172,7 @@ func parseMilestone(s string) (task.Opt[int], error) {
 
 var addCommand = &command{
 	name:    "add",
-	args:    "TITLE -p PROJECT",
+	args:    "TITLE (-p PROJECT | --parent ITEM)",
 	summary: "Add an item",
 	example: `tasks add "Retry a failed download" -p keyforge/amasser -m 2 --status ready --body -`,
 	setup: func(f *flags) func(*run, []string) error {
@@ -196,6 +196,8 @@ var addCommand = &command{
 		)
 		f.StringVar(&req.Source, "source", "",
 			"the `SOURCE` that asked for it: user or agent. The default is the owner of the token")
+		f.StringVar(&req.Parent, "parent", "",
+			"make it a subtask of `ITEM`, in the project and the milestone of that item")
 		text.flags(f)
 
 		return func(r *run, args []string) error {
@@ -229,7 +231,7 @@ var addCommand = &command{
 var editCommand = &command{
 	name:    "edit",
 	args:    "ITEM",
-	summary: "Change the title, the text, the project, the milestone or the priority of an item",
+	summary: "Change the title, the text, the place, the priority or the parent of an item",
 	example: "tasks edit T-12 --milestone 1 --priority 2",
 	setup: func(f *flags) func(*run, []string) error {
 		var (
@@ -249,6 +251,15 @@ var editCommand = &command{
 		})
 		f.short("m", "milestone")
 		setInt(f, &req.Priority, "priority", "the priority `N`, 1 (highest) to 4")
+		f.Func("parent", "make it a subtask of `ITEM`, or none for an item of its own",
+			func(s string) error {
+				req.Parent = task.Some(s)
+				if s == "none" {
+					req.Parent = task.Null[string]()
+				}
+
+				return nil
+			})
 		setString(
 			f,
 			&req.Source,

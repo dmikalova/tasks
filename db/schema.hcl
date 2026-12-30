@@ -184,6 +184,13 @@ table "items" {
     default = ""
   }
 
+  // The item that this one is a subtask of. The store keeps the project and the
+  // milestone of a subtask equal to those of its parent.
+  column "parent" {
+    type = bigint
+    null = true
+  }
+
   // NULL is the backlog.
   column "milestone" {
     type = integer
@@ -239,6 +246,20 @@ table "items" {
     columns     = [column.project_id]
     ref_columns = [table.projects.column.id]
     on_delete   = RESTRICT
+  }
+
+  foreign_key "items_parent_fk" {
+    columns     = [column.parent]
+    ref_columns = [column.number]
+    on_delete   = RESTRICT
+  }
+
+  index "items_parent" {
+    columns = [column.parent]
+  }
+
+  check "items_parent_check" {
+    expr = "parent <> number"
   }
 
   index "items_project_status" {

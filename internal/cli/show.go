@@ -44,6 +44,14 @@ func table(w io.Writer, items []task.Item) {
 
 func columns(it task.Item) []string {
 	title := it.Title
+	if it.Parent != "" {
+		title += " (subtask of " + it.Parent + ")"
+	}
+
+	if all := it.OpenSubtasks + it.ClosedSubtasks; all > 0 {
+		title += fmt.Sprintf(" (%d of %d subtasks closed)", it.ClosedSubtasks, all)
+	}
+
 	if len(it.OpenBlockers) > 0 {
 		title += " (blocked by " + strings.Join(it.OpenBlockers, ", ") + ")"
 	}
@@ -90,6 +98,12 @@ func showDetail(w io.Writer, d task.Detail) {
 		d.Status, d.Project, d.Priority, milestone(d.Milestone), d.Source)
 	write(w, "added %s%s%s\n",
 		stamp(d.CreatedAt), when("  started ", d.StartedAt), when("  closed ", d.ClosedAt))
+
+	if d.Parent != "" {
+		write(w, "subtask of %s\n", d.Parent)
+	}
+
+	briefs(w, "subtask", d.Subtasks)
 	briefs(w, "blocked by", d.BlockedBy)
 	briefs(w, "blocks", d.Blocks)
 

@@ -19,9 +19,10 @@ const (
 	maxLimit     = 1000
 )
 
-// itemOrder is the order of ADR 0001. A sort puts the backlog last, because
-// NULL sorts after every number.
-const itemOrder = ` ORDER BY p.priority, i.milestone, i.priority, i.number`
+// itemOrder is the order of ADR 0001, with each subtask after its parent. A
+// sort puts the backlog last, because NULL sorts after every number.
+const itemOrder = ` ORDER BY p.priority, i.milestone, COALESCE(up.priority, i.priority),
+	COALESCE(i.parent, i.number), i.parent IS NOT NULL, i.priority, i.number`
 
 // query is a SELECT of items with its arguments.
 type query struct {
@@ -54,8 +55,16 @@ func (w work) items(ctx context.Context, q query, body bool, tail string) ([]tas
 		           WHERE b.item = i.number AND x.closed_at IS NULL
 		             AND x.project_id = ANY(`+visible+`::bigint[])
 		           ORDER BY b.blocker
-		       )
-		FROM tasks.items i JOIN tasks.projects p ON p.id = i.project_id
+		       ),
+		       i.parent, sub.open, sub.closed
+		FROM tasks.items i
+		JOIN tasks.projects p ON p.id = i.project_id
+		LEFT JOIN tasks.items up ON up.number = i.parent
+		CROSS JOIN LATERAL (
+		    SELECT count(*) FILTER (WHERE s.closed_at IS NULL) AS open,
+		           count(s.closed_at) AS closed
+		    FROM tasks.items s WHERE s.parent = i.number
+		) sub
 		WHERE `+strings.Join(q.where, " AND ")+itemOrder+tail, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read the items: %w", err)
@@ -74,17 +83,23 @@ func (w work) scanItem(row pgx.CollectableRow) (task.Item, error) {
 		it       task.Item
 		project  int64
 		blockers []int64
+		parent   *int64
 	)
 
 	err := row.Scan(&it.Number, &project, &it.Title, &it.Body, &it.Milestone, &it.Status,
 		&it.Priority, &it.Source, &it.CreatedAt, &it.UpdatedAt, &it.StartedAt, &it.ClosedAt,
-		&blockers)
+		&blockers, &parent, &it.OpenSubtasks, &it.ClosedSubtasks)
 	if err != nil {
 		return it, err
 	}
 
 	it.ID = task.ID(it.Number)
 	it.Project = w.tree.byID[project].path
+
+	if parent != nil {
+		it.Parent = task.ID(*parent)
+	}
+
 	it.OpenBlockers = make([]string, 0, len(blockers))
 
 	for _, b := range blockers {
@@ -212,7 +227,8 @@ func (s *Store) Next(
 				out.Waiting = append(out.Waiting, it)
 			case it.Status == task.StatusActive || it.Status == task.StatusInReview:
 				out.Active = append(out.Active, it)
-			case len(it.OpenBlockers) == 0 && len(out.Next) < limit:
+			// The parent stands for its subtasks.
+			case it.Parent == "" && len(it.OpenBlockers) == 0 && len(out.Next) < limit:
 				out.Next = append(out.Next, it)
 			}
 		}
@@ -239,6 +255,7 @@ func (s *Store) Item(ctx context.Context, v task.Viewer, number int64) (task.Det
 			w.notes(ctx, number, &out.Notes),
 			w.refs(ctx, number, &out.Refs),
 			w.costs(ctx, number, &out.Costs),
+			w.subtasks(ctx, number, &out.Subtasks),
 			w.links(ctx, "blocker", "item", number, &out.BlockedBy),
 			w.links(ctx, "item", "blocker", number, &out.Blocks),
 		)
@@ -249,13 +266,18 @@ func (s *Store) Item(ctx context.Context, v task.Viewer, number int64) (task.Det
 
 // links reads the visible items in the column want whose other end is number.
 func (w work) links(ctx context.Context, want, have string, number int64, out *[]task.Brief) error {
-	rows, err := w.Query(ctx, `
+	return w.briefs(ctx, out, `
 		SELECT x.number, x.project_id, x.title, x.status
 		FROM tasks.item_blockers b JOIN tasks.items x ON x.number = b.`+want+`
 		WHERE b.`+have+` = $1 AND x.project_id = ANY($2::bigint[])
 		ORDER BY x.number`, number, w.tree.ids())
+}
+
+// briefs reads the number, the project, the title and the status of items.
+func (w work) briefs(ctx context.Context, out *[]task.Brief, sql string, args ...any) error {
+	rows, err := w.Query(ctx, sql, args...)
 	if err != nil {
-		return fmt.Errorf("read the blockers: %w", err)
+		return fmt.Errorf("read the linked items: %w", err)
 	}
 
 	*out, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (task.Brief, error) {
@@ -273,7 +295,7 @@ func (w work) links(ctx context.Context, want, have string, number int64, out *[
 		return b, nil
 	})
 	if err != nil {
-		return fmt.Errorf("read the blockers: %w", err)
+		return fmt.Errorf("read the linked items: %w", err)
 	}
 
 	return nil
@@ -300,6 +322,11 @@ func (s *Store) AddItem(ctx context.Context, v task.Viewer, req task.NewItem) (t
 	}
 
 	err := s.write(ctx, v, func(w work) error {
+		parent, err := w.inherit(ctx, &req)
+		if err != nil {
+			return err
+		}
+
 		n, err := w.target(req.Project)
 		if err != nil {
 			return err
@@ -309,13 +336,14 @@ func (s *Store) AddItem(ctx context.Context, v task.Viewer, req task.NewItem) (t
 
 		err = w.QueryRow(ctx, `
 			INSERT INTO tasks.items
-				(project_id, title, body, milestone, status, priority, source, started_at, closed_at)
+				(project_id, title, body, milestone, status, priority, source, started_at, closed_at,
+				 parent)
 			VALUES ($1, $2, $3, $4::integer, $5, $6, $7,
 				CASE WHEN $8::boolean THEN now() END,
-				CASE WHEN $9::boolean THEN now() END)
+				CASE WHEN $9::boolean THEN now() END, $10::bigint)
 			RETURNING number`,
 			n.id, req.Title, req.Body, req.Milestone, req.Status, req.Priority, req.Source,
-			req.Status == task.StatusActive, task.Closed(req.Status)).Scan(&number)
+			req.Status == task.StatusActive, task.Closed(req.Status), parent).Scan(&number)
 		if err != nil {
 			return fmt.Errorf("add the item: %w", err)
 		}
@@ -386,12 +414,23 @@ func (s *Store) EditItem(
 			}
 		}
 
+		parent, err := w.place(ctx, old, &p)
+		if err != nil {
+			return err
+		}
+
 		project, err := w.move(old, p)
 		if err != nil {
 			return err
 		}
 
-		err = w.keepBlockers(ctx, func() error { return w.updateItem(ctx, old, project, p) })
+		err = w.keepBlockers(ctx, func() error {
+			if err := w.updateItem(ctx, old, project, parent, p); err != nil {
+				return err
+			}
+
+			return w.moveSubtasks(ctx, number)
+		})
 		if err != nil {
 			return err
 		}
@@ -446,7 +485,7 @@ func (w work) move(old task.Item, p task.ItemPatch) (*int64, error) {
 func (w work) updateItem(
 	ctx context.Context,
 	old task.Item,
-	project *int64,
+	project, parent *int64,
 	p task.ItemPatch,
 ) error {
 	status := old.Status
@@ -470,10 +509,11 @@ func (w work) updateItem(
 			source     = COALESCE($8::text, source),
 			started_at = CASE WHEN $9::boolean THEN COALESCE(started_at, now()) ELSE started_at END,
 			closed_at  = CASE WHEN $10::boolean THEN COALESCE(closed_at, now()) END,
+			parent     = $11::bigint,
 			updated_at = now()
 		WHERE number = $1::bigint`,
 		old.Number, project, arg(p.Title), arg(p.Body), milestone, status, arg(p.Priority),
-		arg(p.Source), status == task.StatusActive, task.Closed(status))
+		arg(p.Source), status == task.StatusActive, task.Closed(status), parent)
 	if err != nil {
 		return fmt.Errorf("change the item: %w", err)
 	}
