@@ -17,8 +17,8 @@ github.com/dlclark/regexp2/v2 v2.11.0 h1:z5uRPHav+eTVpoffDSuUP2KPS4f1ONZaPDK73S8
 github.com/dlclark/regexp2/v2 v2.11.0/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
 github.com/dmikalova/login v1.62.0 h1:234Lql/dwz3dfZZ13X+b6dfeuumGj1u0uK+SRnpoNCM=
 github.com/dmikalova/login v1.62.0/go.mod h1:JSfuCKZApW3n4PfTHzQGWy4pFx4y6obwnjOKEbFLpsE=
-github.com/dmikalova/mklv-ui v0.100.0 h1:snXN2+KU95r+q+8HNUtpL3tYR1qsl8Sn0par5Pa8R/Y=
-github.com/dmikalova/mklv-ui v0.100.0/go.mod h1:ciNg+T6FsMTxRZ3+fpfEOab9x8/bcizSMb5fGtlC5Ic=
+github.com/dmikalova/mklv-ui v0.103.0 h1:+Xx2P0MqAlzLWTYm6YtTdiZ4N79oEbJs8UfGeVEoHcQ=
+github.com/dmikalova/mklv-ui v0.103.0/go.mod h1:ciNg+T6FsMTxRZ3+fpfEOab9x8/bcizSMb5fGtlC5Ic=
 github.com/dmikalova/project-standards v1.54.1 h1:+Xd06xxO7HEYXczz+6GlvO/ArcQOn9rnE/u7ycTbers=
 github.com/dmikalova/project-standards v1.54.1/go.mod h1:6F+Zdbn5+SMwFeZa4B+vCsrqF3e2eDxnZmOujD54mTc=
 github.com/dop251/goja v0.0.0-20261125210501-5e92a7e24d0c h1:DrPWTQKJbBWxW/xaQcnUMPtoYScy0n7bkJR3ONvcIBA=
