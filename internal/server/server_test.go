@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dmikalova/login/client"
 	"github.com/dmikalova/project-standards/testdb"
 	"github.com/jackc/pgx/v5"
 
@@ -33,9 +34,12 @@ func TestMain(m *testing.M) {
 // this test only.
 type site struct {
 	t       *testing.T
+	server  *server
 	handler http.Handler
 	log     *strings.Builder
 	top     string
+	// address is the client address of each send, or "" for a new one each time.
+	address string
 }
 
 func newSite(t *testing.T) *site {
@@ -54,12 +58,14 @@ func newSite(t *testing.T) *site {
 	t.Cleanup(db.Close)
 
 	s := &site{t: t, log: &strings.Builder{}, top: "s-" + strings.ToLower(rand.Text())}
-	s.handler = New(Options{
+	s.server = newServer(Options{
 		Store:      db,
 		AgentToken: agentToken,
 		OwnerToken: ownerToken,
+		LoginKeys:  client.StaticKeys{"k1": loginPublic},
 		Logger:     slog.New(slog.NewTextHandler(s.log, nil)),
 	})
+	s.handler = s.server.handler()
 	s.must(agentToken, "POST /api/projects", `{"path":"`+s.top+`"}`)
 
 	return s

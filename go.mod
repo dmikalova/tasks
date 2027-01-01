@@ -8,6 +8,7 @@ tool github.com/a-h/templ/cmd/templ
 
 require (
 	github.com/a-h/templ v0.3.1118
+	github.com/dmikalova/login v1.62.0
 	github.com/dmikalova/mklv-ui v0.100.0
 	github.com/dmikalova/project-standards v1.54.1
 	github.com/jackc/pgx/v5 v5.13.0
@@ -35,7 +36,7 @@ require (
 	github.com/quasilyte/uber-rules v0.0.0-20211221122301-454b255c313b // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect

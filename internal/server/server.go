@@ -1,5 +1,5 @@
 // Package server holds the routes: the JSON API for the tokens, and the pages
-// for the owner.
+// for a user of the login service.
 package server
 
 import (
@@ -7,8 +7,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"time"
 
+	"github.com/dmikalova/login/client"
 	"github.com/dmikalova/mklv-ui/httpx"
 	"github.com/dmikalova/mklv-ui/ratelimit"
 	"github.com/dmikalova/mklv-ui/robots"
@@ -48,36 +48,47 @@ type Options struct {
 	Store      Store
 	AgentToken string
 	OwnerToken string
-	Logger     *slog.Logger
+	// LoginKeys gives the public keys of the login service. Nil fetches them
+	// from it. Only a test sets them.
+	LoginKeys client.KeySource
+	Logger    *slog.Logger
 }
 
 type server struct {
 	store Store
 	auth  auth
 	log   *slog.Logger
-	login *ratelimit.Bucket
+	login *client.Client
 }
 
-// Each address gets loginBurst tries, then one more each loginEvery.
-const (
-	loginBurst = 5
-	loginEvery = time.Minute
-)
-
 // New returns the handler of every route.
-func New(o Options) http.Handler {
-	s := &server{
+func New(o Options) http.Handler { return newServer(o).handler() }
+
+func newServer(o Options) *server {
+	return &server{
 		store: o.Store,
 		auth:  newAuth(o.AgentToken, o.OwnerToken),
 		log:   o.Logger,
-		login: ratelimit.NewBucket(loginEvery, loginBurst),
+		login: client.New(client.Config{Domain: client.MklvTech, Keys: o.LoginKeys}),
+	}
+}
+
+// publicRoutes are the only routes that need no token and no sign-in.
+func publicRoutes() map[string]http.Handler {
+	return map[string]http.Handler{
+		"GET /health":      http.HandlerFunc(health),
+		"GET /robots.txt":  robots.Handler(robots.Policy(robots.App)),
+		"GET /static/":     web.Site.Files.Handler(),
+		"GET /favicon.svg": web.Site.Files.File(web.Site.Theme.DefaultFavicon()),
+	}
+}
+
+func (s *server) handler() http.Handler {
+	mux := http.NewServeMux()
+	for pattern, h := range publicRoutes() {
+		mux.Handle(pattern, h)
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", health)
-	mux.Handle("GET /robots.txt", robots.Handler(robots.Policy(robots.App)))
-	mux.Handle("GET /static/", web.Site.Files.Handler())
-	mux.Handle("GET /favicon.svg", web.Site.Files.File(web.Site.Theme.DefaultFavicon()))
 	api := s.api()
 	mux.Handle("/api", api)
 	mux.Handle("/api/", api)
@@ -94,14 +105,20 @@ func New(o Options) http.Handler {
 	return s.limit(h)
 }
 
-// limit puts the requests without a valid token or session behind the limit
-// of each address. The agents and the owner can share one address.
+// limit puts the requests without a token of the API or a user with the role
+// behind the limit of each address. The agents and the user can share one
+// address. Each person can make an account, so an account alone has the limit.
 func (s *server) limit(next http.Handler) http.Handler {
 	limited := ratelimit.Wrap(next)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, ok := s.auth.bearer(r)
-		if ok || s.auth.signedIn(r, time.Now()) {
+		if !ok {
+			u, _ := s.login.Authenticate(r)
+			ok = u.HasRole(client.RoleTasksUser)
+		}
+
+		if ok {
 			next.ServeHTTP(w, r)
 
 			return

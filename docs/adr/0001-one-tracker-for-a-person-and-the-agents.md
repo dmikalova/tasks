@@ -82,8 +82,17 @@ in the browser, and the choice of a task at random in a priority group.
 
 ## State of the build
 
-The code of 2026-12-31 has the model of the first text: items, one level of subtasks, milestones,
-priorities and two tokens. [README.md](../../README.md) and [AGENTS.md](../../AGENTS.md) describe
+The code of 2027-01-01 has the model of the first text: items, one level of subtasks, milestones,
+priorities and two tokens for the API. The page only shows data.
+
+One step of [ADR 0002](0002-login-accounts-and-tokens-with-a-scope.md) is complete: the page uses
+the session of login.mklv.tech and the role `tasks-user`. The cookie `__Host-tasks` and the page
+`/login` are gone. These steps of ADR 0002 are not complete:
+
+- The rows have no owner. Each user with the role sees all the data.
+- The API and the CLI use the two fixed tokens. There are no personal tokens and no scopes.
+
+[README.md](../../README.md) and [AGENTS.md](../../AGENTS.md) describe
 that code. The tracker has a task for each step to the model of this text. Change this section
 when a step is complete.
 

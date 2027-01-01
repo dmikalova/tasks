@@ -221,20 +221,6 @@ tbody th {
   font-weight: 400;
 }
 
-.login {
-  display: grid;
-  gap: 0.5rem;
-}
-
-.login .mk-button {
-  justify-self: start;
-  margin-top: 0.5rem;
-}
-
-.sign-out {
-  margin: 1.5rem 0;
-}
-
 /* A phone has no room for three columns, so the marks go under the title. */
 @media (max-width: 480px) {
   main {

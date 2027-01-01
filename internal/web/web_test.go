@@ -59,6 +59,47 @@ func TestCSPHasNoInlineException(t *testing.T) {
 	}
 }
 
+// TestTheFrame checks the account menu of mklv.tech, and that the About dialog
+// names each cookie of the login service that reaches this site.
+func TestTheFrame(t *testing.T) {
+	var b strings.Builder
+	if err := Problem("x", "y").Render(t.Context(), &b); err != nil {
+		t.Fatal(err)
+	}
+
+	page := b.String()
+
+	for _, want := range []string{
+		`data-me="https://login.mklv.tech/api/me"`,
+		`data-mk-signout="https://login.mklv.tech/api/logout"`,
+		`data-hint="mklv_signed_in"`,
+		"mklv_session", "mklv_refreshed", "mklv-theme", "mk-account",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page has no %s", want)
+		}
+	}
+
+	for _, old := range []string{"__Host-tasks", "kf_", "keyforge.cards"} {
+		if strings.Contains(page, old) {
+			t.Errorf("the page has %s", old)
+		}
+	}
+}
+
+// TestTheCSPAllowsTheLoginHost pins the sources of the sign-in. A browser also
+// checks the redirect of a form, and an expired session redirects the filter.
+func TestTheCSPAllowsTheLoginHost(t *testing.T) {
+	for _, want := range []string{
+		"connect-src 'self' https://login.mklv.tech;",
+		"form-action 'self' https://login.mklv.tech;",
+	} {
+		if !strings.Contains(CSP, want) {
+			t.Errorf("the policy has no %s: %s", want, CSP)
+		}
+	}
+}
+
 func TestLongTextIsPlain(t *testing.T) {
 	render := func(p *prose, text string) string {
 		t.Helper()

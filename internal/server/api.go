@@ -30,9 +30,8 @@ type call struct {
 // endpoint returns the HTTP status and the value of the answer.
 type endpoint func(c call) (int, any, error)
 
-func (s *server) api() http.Handler {
-	mux := http.NewServeMux()
-	routes := map[string]endpoint{
+func (s *server) apiRoutes() map[string]endpoint {
+	return map[string]endpoint{
 		"GET /api/projects":                    s.listProjects,
 		"POST /api/projects":                   s.addProject,
 		"PATCH /api/projects/{path...}":        s.editProject,
@@ -51,8 +50,11 @@ func (s *server) api() http.Handler {
 		"/api":                                 noRoute,
 		"/api/":                                noRoute,
 	}
+}
 
-	for pattern, e := range routes {
+func (s *server) api() http.Handler {
+	mux := http.NewServeMux()
+	for pattern, e := range s.apiRoutes() {
 		mux.Handle(pattern, s.serve(e))
 	}
 

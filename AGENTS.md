@@ -6,9 +6,10 @@ access rules are in [docs/adr](docs/adr/). The API is in
 
 The ADRs describe the model that the tracker moves to: dockets, tiers, tasks
 and contexts. The code still has the first model: items, milestones and two
-tokens. The rules below and the README describe the code. "State of the build"
-in [ADR 0001](docs/adr/0001-one-tracker-for-a-person-and-the-agents.md) says
-what is built.
+tokens for the API. The page uses the login service. The rules below and the
+README describe the code. "State of the build" in [ADR
+0001](docs/adr/0001-one-tracker-for-a-person-and-the-agents.md) says what is
+built.
 
 ## Validation
 
@@ -24,7 +25,7 @@ generated file.
 | `cmd/tasks-server` | The Cloud Run server. The Dockerfile builds only this     |
 | `internal/task`    | The model, the requests with their checks, and the errors |
 | `internal/store`   | The queries, for one viewer each                          |
-| `internal/server`  | The routes, the tokens and the session                    |
+| `internal/server`  | The routes, the tokens of the API and the sign-in         |
 | `internal/web`     | The templ pages and the CSS. mklv-ui gives the themes     |
 | `internal/cli`     | The commands of the CLI. It uses only the API             |
 | `internal/config`  | The settings of the server                                |
@@ -56,8 +57,19 @@ generated file.
 - **`/health` does not read the database.**
 - **The page renders a limited size of Markdown.** goldmark is quadratic for
   some texts. Render each text of a user or an agent with `prose`.
-- **The page changes nothing.** A form that changes data needs the same-origin
-  check in `pages`.
+- **The page is closed by default.** `server.signedIn` is around all of
+  `pageRoutes`. It checks the origin, the session of login.mklv.tech and the
+  role `tasks-user`. Add a page or an action of a page to `pageRoutes`, and
+  give `TestThePageIsClosed` a value for each new path parameter. Add a route
+  to `publicRoutes` only if each person can see it.
+- **The page and the API have separate credentials.** A session does not open
+  the API. A fixed token does not open the page.
+- **Each user with the role sees all the data.** The rows have no owner, and
+  the page reads them as `task.Owner`. Do not give the role `tasks-user` to
+  another person before the rows have an owner.
+- **The page changes nothing.** It has no form that changes data.
+- **Only the tests set `Options.LoginKeys`.** Do not read it from a flag, the
+  environment or the secret. A person with the key can sign in as each user.
 
 ## Database
 

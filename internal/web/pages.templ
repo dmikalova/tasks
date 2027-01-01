@@ -26,7 +26,6 @@ templ Home(v HomeView) {
 			for _, g := range v.Groups {
 				@group(g)
 			}
-			@signOut()
 		</main>
 	}
 }
@@ -106,12 +105,6 @@ templ list(items []task.Item, project bool) {
 
 templ status(s string) {
 	<span class={ "mk-chip", "status", statusClass(s) }>{ statusLabel(s) }</span>
-}
-
-templ signOut() {
-	<form class="sign-out" method="post" action="/logout">
-		<button class="mk-button" type="submit">Sign out</button>
-	</form>
 }
 
 // Item is the page of one item.
@@ -253,24 +246,6 @@ templ costs(c task.Costs) {
 				</table>
 			</div>
 		</section>
-	}
-}
-
-// Login is the form for the owner token.
-templ Login(next, problem string) {
-	@layout.Shell(Site, layout.Page{Title: "Sign in", NoIndex: true}) {
-		<main class="narrow">
-			<h1>Sign in</h1>
-			if problem != "" {
-				<p class="mk-notice mk-error" role="alert">{ problem }</p>
-			}
-			<form class="login box" method="post" action="/login">
-				<input type="hidden" name="next" value={ next }/>
-				<label for="token">Owner token</label>
-				<input id="token" name="token" type="password" autocomplete="current-password" required autofocus/>
-				<button class="mk-button mk-primary" type="submit">Sign in</button>
-			</form>
-		</main>
 	}
 }
 

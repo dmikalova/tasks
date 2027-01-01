@@ -5,6 +5,25 @@ One tracker for the user and the agents, at
 a CLI for the agents and a page that shows the items. The decisions are in
 [docs/adr](docs/adr/).
 
+## The page
+
+The page uses the accounts of the
+[login service](https://github.com/dmikalova/login). Sign in at
+`login.mklv.tech`. The user needs the site role `tasks-user`. An admin of the
+login service has the role. An admin gives it to another user on the admin
+hub, and it has an effect after 15 minutes at most.
+
+**Caution:** the rows have no owner. Each user with the role sees all the data,
+also the private projects.
+
+- The server checks the session offline with the public keys of the login
+  service. It needs no secret for this.
+- The menu of the header has the link to the account and "Sign out".
+- These routes are public: `/health`, `/robots.txt`, `/favicon.svg` and
+  `/static/`. All other paths need the role, or a token for `/api`.
+- The fixed tokens do not open the page. The session of the page does not open
+  the API.
+
 ## The CLI
 
 ```bash
@@ -71,11 +90,11 @@ hint tells the next step.
 The server reads the mounted secret `/secrets/config.json`. An environment
 variable wins over it. The server does not start without all three values.
 
-| Key in the secret          | Environment variable | Use                                            |
-| -------------------------- | -------------------- | ---------------------------------------------- |
-| `DATABASE_URL_TRANSACTION` | `TASKS_DATABASE_URL` | The transaction pooler of Supabase             |
-| `TASKS_AGENT_TOKEN`        | `TASKS_AGENT_TOKEN`  | The token of the agents, 24 characters or more |
-| `TASKS_OWNER_TOKEN`        | `TASKS_OWNER_TOKEN`  | The token of the user, 24 characters or more   |
+| Key in the secret          | Environment variable | Use                                                      |
+| -------------------------- | -------------------- | -------------------------------------------------------- |
+| `DATABASE_URL_TRANSACTION` | `TASKS_DATABASE_URL` | The transaction pooler of Supabase                       |
+| `TASKS_AGENT_TOKEN`        | `TASKS_AGENT_TOKEN`  | The token of the agents, 24 characters or more           |
+| `TASKS_OWNER_TOKEN`        | `TASKS_OWNER_TOKEN`  | The token of the user for the API, 24 characters or more |
 
 CI also reads `DATABASE_URL_SESSION` from the secret to apply `db/schema.hcl`.
 `PORT` sets the port. The default is 8080.
