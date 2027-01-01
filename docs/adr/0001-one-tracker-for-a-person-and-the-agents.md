@@ -90,7 +90,8 @@ the session of login.mklv.tech and the role `tasks-user`. The cookie `__Host-tas
 `/login` are gone. These steps of ADR 0002 are not complete:
 
 - The rows have no owner. Each user with the role sees all the data.
-- The API and the CLI use the two fixed tokens. There are no personal tokens and no scopes.
+- The API and the CLI use the two fixed tokens. The login service has the personal tokens and the
+  scopes, but this site does not accept them.
 
 [README.md](../../README.md) and [AGENTS.md](../../AGENTS.md) describe
 that code. The tracker has a task for each step to the model of this text. Change this section
