@@ -17,6 +17,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	login "github.com/dmikalova/login/client"
+
 	"github.com/dmikalova/tasks/internal/task"
 )
 
@@ -288,9 +290,10 @@ Statuses: ` + strings.Join(task.Statuses, ", ") + `
 Priorities: 1 (highest) to 4
 
 Environment:
-  TASKS_TOKEN       The token.
+  TASKS_TOKEN       A personal token of ` + login.MklvTech.LoginURL() + `/account, or a fixed token.
   TASKS_TOKEN_FILE  A file with the token, if TASKS_TOKEN is not set.
   TASKS_URL         The address of the service. The default is ` + defaultURL + `.
+  TASKS_LOGIN_URL   The login service of a personal token.
 
 Put -- before a text that starts with a dash: ` + dashExample + `
 Every command takes --json. Run "tasks COMMAND --help" for its flags and an example.

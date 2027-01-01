@@ -67,7 +67,7 @@ func New(o Options) http.Handler { return newServer(o).handler() }
 func newServer(o Options) *server {
 	return &server{
 		store: o.Store,
-		auth:  newAuth(o.AgentToken, o.OwnerToken),
+		auth:  newAuth(o.AgentToken, o.OwnerToken, o.LoginKeys),
 		log:   o.Logger,
 		login: client.New(client.Config{Domain: client.MklvTech, Keys: o.LoginKeys}),
 	}

@@ -21,8 +21,8 @@ also the private projects.
 - The menu of the header has the link to the account and "Sign out".
 - These routes are public: `/health`, `/robots.txt`, `/favicon.svg` and
   `/static/`. All other paths need the role, or a token for `/api`.
-- The fixed tokens do not open the page. The session of the page does not open
-  the API.
+- A token of the API does not open the page. The session of the page does not
+  open the API.
 
 ## The CLI
 
@@ -30,11 +30,21 @@ also the private projects.
 go install github.com/dmikalova/tasks/cmd/tasks@latest
 ```
 
-| Variable           | Use                                                   |
-| ------------------ | ----------------------------------------------------- |
-| `TASKS_TOKEN`      | The agent token or the owner token                    |
-| `TASKS_TOKEN_FILE` | A file with the token, if `TASKS_TOKEN` is not set    |
-| `TASKS_URL`        | The service. The default is `https://tasks.mklv.tech` |
+| Variable           | Use                                                         |
+| ------------------ | ----------------------------------------------------------- |
+| `TASKS_TOKEN`      | A personal token, or a fixed token                          |
+| `TASKS_TOKEN_FILE` | A file with the token, if `TASKS_TOKEN` is not set          |
+| `TASKS_URL`        | The service. The default is `https://tasks.mklv.tech`       |
+| `TASKS_LOGIN_URL`  | The login service. The default is `https://login.mklv.tech` |
+
+Make a personal token on `login.mklv.tech/account`. It starts with `mklv_pat_`.
+
+- The scope `tasks:agents` shows only the projects that agents can see. The
+  scope `tasks` shows all the data.
+- The CLI trades the personal token for an access token of 15 minutes. It keeps
+  the access token in the cache directory of the user, in a file with the mode
+  1. It does not write the personal token.
+- A revoke on the account page has an effect after 15 minutes at most.
 
 ```bash
 tasks next keyforge
@@ -48,7 +58,10 @@ error, 2 for a wrong command line, and 3 if `--if` does not match the status.
 
 ## The API
 
-Each request has the header `Authorization: Bearer TOKEN`. A body is one JSON
+Each request has the header `Authorization: Bearer TOKEN`. TOKEN is an access
+token with a scope or a fixed token. The API does not accept a personal token:
+trade it first, as the
+[login service](https://github.com/dmikalova/login#personal-tokens) tells. A body is one JSON
 object. An unknown field is an error. An error is `{"error", "hint"}`. The
 hint tells the next step.
 

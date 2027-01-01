@@ -78,7 +78,7 @@ func (s *server) serve(e endpoint) http.Handler {
 		if !ok {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			writeJSON(w, http.StatusUnauthorized, &task.Error{
-				Message: "the token is missing or not valid",
+				Message: "the token is missing, expired or not valid",
 				Hint:    "Set TASKS_TOKEN or TASKS_TOKEN_FILE, or send Authorization: Bearer TOKEN",
 			})
 

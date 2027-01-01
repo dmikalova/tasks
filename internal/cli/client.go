@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	login "github.com/dmikalova/login/client"
+
 	"github.com/dmikalova/tasks/internal/task"
 )
 
@@ -22,6 +24,7 @@ const (
 	urlEnv       = "TASKS_URL"
 	tokenEnv     = "TASKS_TOKEN"
 	tokenFileEnv = "TASKS_TOKEN_FILE"
+	loginEnv     = "TASKS_LOGIN_URL"
 
 	defaultURL = "https://tasks.mklv.tech"
 	// The service scales to zero, so the first request waits for its start.
@@ -32,9 +35,12 @@ const (
 
 // client sends requests to the API.
 type client struct {
-	base  string
+	base string
+	// token is a fixed token, or the access token of personal.
 	token string
-	http  *http.Client
+	// personal is nil for a fixed token.
+	personal *personal
+	http     *http.Client
 }
 
 func newClient(get func(string) string) (*client, error) {
@@ -43,7 +49,7 @@ func newClient(get func(string) string) (*client, error) {
 		base = defaultURL
 	}
 
-	if err := checkURL(base); err != nil {
+	if err := checkURL(urlEnv, base, defaultURL); err != nil {
 		return nil, err
 	}
 
@@ -68,16 +74,27 @@ func newClient(get func(string) string) (*client, error) {
 		}
 	}
 
-	return &client{base: base, token: token, http: &http.Client{Timeout: timeout}}, nil
+	c := &client{base: base, token: token, http: &http.Client{Timeout: timeout}}
+
+	if strings.HasPrefix(token, login.PersonalTokenPrefix) {
+		p, err := newPersonal(get, token)
+		if err != nil {
+			return nil, err
+		}
+
+		c.token, c.personal = "", p
+	}
+
+	return c, nil
 }
 
 // checkURL keeps the token off a connection that others can read.
-func checkURL(base string) error {
+func checkURL(name, base, example string) error {
 	u, err := url.Parse(base)
 	if err != nil || u.Host == "" {
 		return &task.Error{
-			Message: urlEnv + " is not a URL",
-			Hint:    "Use a value such as " + defaultURL,
+			Message: name + " is not a URL",
+			Hint:    "Use a value such as " + example,
 		}
 	}
 
@@ -87,16 +104,50 @@ func checkURL(base string) error {
 
 	if u.Scheme != "https" && (u.Scheme != "http" || !local) {
 		return &task.Error{
-			Message: urlEnv + " must start with https://",
-			Hint:    "Use a value such as " + defaultURL + ". Only localhost can use http://",
+			Message: name + " must start with https://",
+			Hint:    "Use a value such as " + example + ". Only localhost can use http://",
 		}
 	}
 
 	return nil
 }
 
-// do sends one request and returns the JSON of the answer.
+// errRefused is the answer to a token that the API does not accept.
+var errRefused = errors.New("the API refused the token")
+
+// do sends one request and returns the JSON of the answer. An access token
+// can end early, so a refusal of a kept one gets one new trade.
 func (c *client) do(
+	ctx context.Context,
+	method, path string,
+	q url.Values,
+	body any,
+) ([]byte, error) {
+	if c.personal == nil {
+		return c.send(ctx, method, path, q, body)
+	}
+
+	token, kept, err := c.personal.access(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	c.token = token
+
+	raw, err := c.send(ctx, method, path, q, body)
+	if !kept || !errors.Is(err, errRefused) {
+		return raw, err
+	}
+
+	if c.token, err = c.personal.trade(ctx); err != nil {
+		return nil, err
+	}
+
+	return c.send(ctx, method, path, q, body)
+}
+
+// send sends one request with the token of c.
+func (c *client) send(
 	ctx context.Context,
 	method, path string,
 	q url.Values,
@@ -170,6 +221,10 @@ func cause(err error) string {
 func answerError(status int, raw []byte) error {
 	var e task.Error
 	if err := json.Unmarshal(raw, &e); err == nil && e.Message != "" {
+		if status == http.StatusUnauthorized {
+			return errors.Join(errRefused, &e)
+		}
+
 		return &e
 	}
 

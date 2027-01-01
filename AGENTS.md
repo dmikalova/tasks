@@ -53,6 +53,10 @@ generated file.
 - **Each write takes one lock.** `Store.write` runs the writes one at a time,
   so a claim and a check for a cycle stay true. Do not write outside it.
 - **An error has a hint.** Use `task.Error`, and tell the next step.
+- **A scope gives the viewer.** `scopeViewers` maps `tasks` to `task.Owner` and
+  `tasks:agents` to `task.Agent`. The login service checks the role of the user
+  at each trade. The rows have no owner, so a scope shows the data of no
+  specific user yet.
 - **Never log a token.** An error of the configuration names the key only.
 - **`/health` does not read the database.**
 - **The page renders a limited size of Markdown.** goldmark is quadratic for
@@ -63,7 +67,7 @@ generated file.
   give `TestThePageIsClosed` a value for each new path parameter. Add a route
   to `publicRoutes` only if each person can see it.
 - **The page and the API have separate credentials.** A session does not open
-  the API. A fixed token does not open the page.
+  the API. No token of the API opens the page.
 - **Each user with the role sees all the data.** The rows have no owner, and
   the page reads them as `task.Owner`. Do not give the role `tasks-user` to
   another person before the rows have an owner.

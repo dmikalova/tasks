@@ -95,12 +95,12 @@ func TestPublicRoutes(t *testing.T) {
 }
 
 func TestViewer(t *testing.T) {
-	a := newAuth(agentToken, ownerToken)
+	a := newAuth(agentToken, ownerToken, nil)
 
 	for token, want := range map[string]task.Viewer{
 		agentToken: task.Agent, ownerToken: task.Owner, "": "", "other": "",
 	} {
-		if got, ok := a.viewer(token); got != want || ok != (want != "") {
+		if got, ok := a.fixed(token); got != want || ok != (want != "") {
 			t.Errorf("the token %q is of %q", token, got)
 		}
 	}

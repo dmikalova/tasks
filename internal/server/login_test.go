@@ -139,9 +139,14 @@ func visitors(t *testing.T) map[string]visitor {
 			session(accessOf(t, otherKey, client.MklvTech, role)),
 			"",
 		),
-		"expired":                   {session(expired), "", http.StatusUnauthorized, refreshAt},
-		"owner token":               anonymous(nil, ownerToken),
-		"agent token":               anonymous(nil, agentToken),
+		"expired":            {session(expired), "", http.StatusUnauthorized, refreshAt},
+		"owner token":        anonymous(nil, ownerToken),
+		"agent token":        anonymous(nil, agentToken),
+		"token with a scope": anonymous(nil, scoped(t, loginKey, client.ScopeTasks, nil)),
+		"token with a scope in the cookie": anonymous(
+			session(scoped(t, loginKey, client.ScopeTasks, nil)),
+			"",
+		),
 		"owner token in the cookie": anonymous(session(ownerToken), ""),
 		"no role and the owner token": {
 			refused(withRoles()).cookie,
