@@ -4,6 +4,12 @@ The tracker of the user and the agents at `tasks.mklv.tech`. The model and the
 access rules are in [docs/adr](docs/adr/). The API is in
 [README.md](README.md).
 
+The ADRs describe the model that the tracker moves to: dockets, tiers, tasks
+and contexts. The code still has the first model: items, milestones and two
+tokens. The rules below and the README describe the code. "State of the build"
+in [ADR 0001](docs/adr/0001-one-tracker-for-a-person-and-the-agents.md) says
+what is built.
+
 ## Validation
 
 Run `mage ci:fix && mage ci:check` before you call work done. It must print
@@ -23,7 +29,6 @@ generated file.
 | `internal/cli`     | The commands of the CLI. It uses only the API             |
 | `internal/config`  | The settings of the server                                |
 | `db/schema.hcl`    | The Atlas schema, which CI applies                        |
-| `openspec/specs`   | How the personal side must work later. Not built yet      |
 
 ## Rules
 
