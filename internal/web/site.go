@@ -71,6 +71,7 @@ func newSite() (*layout.Site, error) {
 			SignIn:  login + "/?return=",
 			SignOut: login + "/api/logout",
 			Hint:    domain.SignedInCookie(),
+			Admin:   "https://admin.mklv.tech/",
 		},
 		About: layout.About{
 			Intro: about(),
