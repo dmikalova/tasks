@@ -25,7 +25,7 @@ generated file.
 | `internal/task`    | The model, the requests with their checks, and the errors |
 | `internal/store`   | The queries, for one viewer each                          |
 | `internal/server`  | The routes, the tokens and the session                    |
-| `internal/web`     | The templ pages, the themes and the CSS                   |
+| `internal/web`     | The templ pages and the CSS. mklv-ui gives the themes     |
 | `internal/cli`     | The commands of the CLI. It uses only the API             |
 | `internal/config`  | The settings of the server                                |
 | `db/schema.hcl`    | The Atlas schema, which CI applies                        |

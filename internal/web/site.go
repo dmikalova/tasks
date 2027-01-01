@@ -16,11 +16,6 @@ import (
 //go:embed static
 var embedded embed.FS
 
-// favicon is the MKLV key: the favicon template, and the mark in the header.
-//
-//go:embed favicon.svg
-var favicon string
-
 // Site is the frame of every page. A theme below the contrast minimums stops
 // the tests of this package.
 var Site = must(newSite())
@@ -44,15 +39,7 @@ func newSite() (*layout.Site, error) {
 	}
 
 	bundle, err := theme.NewBundle(theme.Config{
-		Default: "slate",
-		Mode:    theme.System,
-		Cookie:  theme.Cookie{Name: "mklv-theme", Domain: "mklv.tech"},
-		Themes: []theme.Spec{
-			{Name: "slate", Label: "Slate", Seed: "#3f6ea8", Tertiary: "#b8762a"},
-			{Name: "moss", Label: "Moss", Seed: "#4a7c59", Tertiary: "#b8762a"},
-			{Name: "plum", Label: "Plum", Seed: "#7d4e8a", Tertiary: "#b8762a"},
-		},
-		Favicon: favicon,
+		Cookie: theme.Cookie{Name: "mklv-theme", Domain: "mklv.tech"},
 	})
 	if err != nil {
 		return nil, err
