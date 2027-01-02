@@ -33,6 +33,10 @@ func main() {
 	}
 }
 
+// devSignIn is set by devsignin.go, which only a build with the tag
+// devsignin has.
+var devSignIn func(context.Context, *server.Options, *slog.Logger) error
+
 func run() error {
 	secrets := flag.String("secrets", config.DefaultSecretsPath, "the mounted config secret")
 	flag.Parse()
@@ -65,13 +69,21 @@ func run() error {
 		return fmt.Errorf("migrate the data: %w", err)
 	}
 
+	opts := server.Options{
+		Store:       db,
+		AccountData: server.AccountDataVerifier(cfg.AccountDataCallers),
+		Logger:      log,
+	}
+
+	if devSignIn != nil {
+		if err := devSignIn(ctx, &opts, log); err != nil {
+			return fmt.Errorf("set up the test sign-in: %w", err)
+		}
+	}
+
 	srv := &http.Server{
-		Addr: ":" + cfg.Port,
-		Handler: server.New(server.Options{
-			Store:       db,
-			AccountData: server.AccountDataVerifier(cfg.AccountDataCallers),
-			Logger:      log,
-		}),
+		Addr:              ":" + cfg.Port,
+		Handler:           server.New(opts),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 	}

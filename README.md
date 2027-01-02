@@ -176,3 +176,22 @@ mage ci:fix && mage ci:check
 
 The store tests and the API tests start a Postgres container. To use another
 empty database with the schema, set `TASKS_TEST_DATABASE_URL`.
+
+### Test sign-in
+
+`mage dev` runs the site at <http://localhost:8080> against a throwaway Postgres
+container (Docker must run) with sample tasks, and reloads it on each change.
+It is built with the tag `devsignin`, so it serves `GET /dev/sign-in` on a
+loopback host only:
+
+```text
+/dev/sign-in?as=roles&next=/      # has the role tasks-user: the pages open
+/dev/sign-in?as=user|other|admin  # no role: the pages refuse them
+```
+
+The page needs the role `tasks-user` on every route, so only `as=roles` opens
+it, and the sample tasks belong to that person. `as=user`, `other` and `admin`
+get the no-access page of the login service. `mage ui:check` opens the
+overview and a task page signed in, in headless Chrome at two widths. It needs
+`chromium` and Docker. The shipped binary and image have no flag, route or code
+of the test sign-in: `TestNoTestSignIn` and `TestNoTestSignInFlag` prove it.

@@ -84,6 +84,10 @@ generated file.
   these routes (`accountdata.go`). Add each new table of an account to `Export` and
   `DeleteAccount`.
 - **The page changes nothing.** It has no form that changes data.
+- **The test sign-in is in the tag `devsignin` only.** `cmd/tasks-server/devsignin.go`
+  has the flag `-dev-sign-in`, and `mage dev` and `mage ui:check` build with the tag.
+  Nothing outside a file with the tag may import `clienttest`, and the shipped
+  binary has no flag, route or code of it. Only `as=roles` has the role `tasks-user`.
 - **Only the tests set `Options.LoginKeys`.** Do not read it from a flag, the
   environment or the secret. A person with the key can sign in as each user.
 

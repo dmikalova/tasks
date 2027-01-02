@@ -76,6 +76,11 @@ type Options struct {
 	// LoginKeys gives the public keys of the login service. Nil fetches them
 	// from it. Only a test sets them.
 	LoginKeys client.KeySource
+	// Login and DevSignIn are set only by the build with the tag devsignin
+	// (cmd/tasks-server/devsignin.go): the client of a test sign-in, and its
+	// handler, which the server serves at /dev/sign-in. Nil in the shipped build.
+	Login     *client.Client
+	DevSignIn http.Handler
 	Logger    *slog.Logger
 }
 
@@ -86,6 +91,8 @@ type server struct {
 	login *client.Client
 	// accountData checks the calls of the login service (accountdata.go).
 	accountData *idtoken.Verifier
+	// devSignIn is the test sign-in, or nil.
+	devSignIn http.Handler
 }
 
 // New returns the handler of every route.
@@ -96,14 +103,24 @@ func newServer(o Options) *server {
 		o.AccountData = AccountDataVerifier(nil)
 	}
 
-	return &server{
+	s := &server{
 		store:       o.Store,
 		auth:        newAuth(o.LoginKeys),
 		log:         o.Logger,
-		login:       client.New(client.Config{Domain: client.MklvTech, Keys: o.LoginKeys}),
+		login:       o.Login,
+		devSignIn:   o.DevSignIn,
 		accountData: o.AccountData,
 	}
+	if s.login == nil {
+		s.login = client.New(client.Config{Domain: client.MklvTech, Keys: o.LoginKeys})
+	}
+
+	return s
 }
+
+// devSignInPath is the route of the test sign-in. Only a build with the tag
+// devsignin serves it.
+const devSignInPath = "/dev/sign-in"
 
 // publicRoutes are the only routes that need no token and no sign-in.
 func publicRoutes() map[string]http.Handler {
@@ -125,6 +142,11 @@ func (s *server) handler() http.Handler {
 	mux.Handle("/api", api)
 	mux.Handle("/api/", api)
 	s.accountDataRoutes(mux)
+
+	if s.devSignIn != nil {
+		mux.Handle("GET "+devSignInPath, s.devSignIn)
+	}
+
 	mux.Handle("/", s.pages())
 
 	h := httpx.Headers(
