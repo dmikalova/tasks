@@ -33,6 +33,9 @@ generated file.
 
 ## Rules
 
+- **Use a new browser feature as an enhancement.** A Baseline Newly available
+  feature is allowed if the page still works without it. Do not add a
+  polyfill. Do not use a feature that only one browser engine has.
 - **A private item does not exist for an agent.** `internal/store` drops the
   private projects from the tree, and each query names the visible projects.
   Give each new query that reads items `w.tree.ids()` or a scope of the tree.
