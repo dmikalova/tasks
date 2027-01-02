@@ -20,6 +20,8 @@ func init() {
 		nextCommand, listCommand, showCommand, addCommand, editCommand, statusCommand, noteCommand,
 		blockCommand, unblockCommand, refCommand, costCommand, projectsCommand, projectAddCommand,
 		projectEditCommand,
+		docketsCommand, docketAddCommand, docketEditCommand, tierCloseCommand, initiativesCommand,
+		initiativeShowCommand, initiativeAddCommand, initiativeEditCommand,
 	}
 }
 
@@ -288,12 +290,12 @@ var editCommand = &command{
 				return usagef("there is nothing to change")
 			}
 
-			return editItem(r, args[0], req)
+			return editTask(r, args[0], req)
 		}
 	},
 }
 
-func editItem(r *run, id string, req task.Patch) error {
+func editTask(r *run, id string, req task.Patch) error {
 	path, err := taskPath(id)
 	if err != nil {
 		return err
@@ -334,7 +336,7 @@ var statusCommand = &command{
 				return err
 			}
 
-			return editItem(r, args[0], task.Patch{Status: task.Some(args[1]), IfStatus: was})
+			return editTask(r, args[0], task.Patch{Status: task.Some(args[1]), IfStatus: was})
 		}
 	},
 }

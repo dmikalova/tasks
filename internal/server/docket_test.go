@@ -496,3 +496,21 @@ func TestAPrivateIdeaAndInitiativeDoNotExist(t *testing.T) {
 	p.refused(agentToken, "POST /api/tasks", `{"title":"x","docket":"Life","source":"user"}`,
 		http.StatusForbidden)
 }
+
+func TestTheDetailKeepsTheShapeOfSubtasks(t *testing.T) {
+	s, ownerToken, _ := newAccount(t)
+	top := get[task.Task](s, ownerToken, "POST /api/tasks", `{"title":"top","project":"`+s.top+`"}`)
+	part := get[task.Task](
+		s,
+		ownerToken,
+		"POST /api/tasks",
+		`{"title":"part","parent":"`+top.ID+`"}`,
+	)
+
+	raw := s.do(ownerToken, "GET /api/tasks/"+top.ID, "").Body.String()
+	want := `"subtasks":[{"id":"` + part.ID + `","project":"` + s.top + `","title":"part","status":"idea"}]`
+
+	if !strings.Contains(raw, want) {
+		t.Errorf("the JSON has no %s: %s", want, raw)
+	}
+}

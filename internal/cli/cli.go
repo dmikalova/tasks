@@ -34,7 +34,7 @@ const (
 	exitOK    = 0
 	exitError = 1
 	exitUsage = 2
-	// exitClaimed tells that --if did not match the status of the item.
+	// exitClaimed tells that --if did not match the status of the task.
 	exitClaimed = 3
 )
 
@@ -278,16 +278,16 @@ Commands:
 	_ = w.Flush()
 
 	b.WriteString(`
-How to work on an item:
+How to work on a task:
   tasks next                        See what to do.
   tasks status T-12 active --if ready
                                     Claim it. Exit code 3: another thread has it.
   tasks note T-12 "..."             Write what you find.
   tasks status T-12 done            Close it after it is merged, deployed and checked.
-An item with the status idea is a reminder. Ask the user what it means first.
+A task with the status idea is a reminder. Ask the user what it means first.
 
 Statuses: ` + strings.Join(task.Statuses, ", ") + `
-Priorities: 1 (highest) to 4
+Tiers: A (first) to Y, then Reserve. Each docket has its own tiers.
 
 Environment:
   TASKS_TOKEN       A personal token of ` + login.MklvTech.LoginURL() + `/account, or a fixed token.

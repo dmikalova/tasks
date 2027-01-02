@@ -206,3 +206,77 @@ func projectColumns(p task.Project) []string {
 func showProject(w io.Writer, p task.Project) {
 	write(w, "%s\n", strings.Join(projectColumns(p), "  "))
 }
+
+func showDockets(w io.Writer, v struct{ Dockets []task.Docket }) {
+	for _, d := range v.Dockets {
+		showDocket(w, d)
+	}
+
+	if len(v.Dockets) == 0 {
+		write(w, "no dockets\n")
+	}
+}
+
+// showDocket prints the name, and then the open tasks and initiatives of each
+// tier that has any.
+func showDocket(w io.Writer, d task.Docket) {
+	write(w, "%s  tiers %s\n", d.Name, strings.Join(d.Tiers, ", "))
+
+	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+
+	for _, tier := range d.Tiers {
+		c := d.Counts[tier]
+		write(t, "  %s\t%d open\t%d done\t%d initiatives\n", tier, c.Open, c.Done, c.Initiatives)
+	}
+
+	_ = t.Flush()
+}
+
+func initiativeColumns(i task.Initiative) []string {
+	return []string{
+		i.ID, i.Status, i.Tier, i.Docket + projectSuffix(i.Focus), i.Title,
+		fmt.Sprintf("(%d open, %d done)", i.Open, i.Done),
+	}
+}
+
+func showInitiatives(w io.Writer, v struct{ Initiatives []task.Initiative }) {
+	if len(v.Initiatives) == 0 {
+		write(w, "no initiatives. Add one with: tasks initiative add TITLE --docket DOCKET\n")
+
+		return
+	}
+
+	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, i := range v.Initiatives {
+		write(t, "%s\n", strings.Join(initiativeColumns(i), "\t"))
+	}
+
+	_ = t.Flush()
+}
+
+func showInitiativeLine(w io.Writer, i task.Initiative) {
+	write(w, "%s\n", strings.Join(initiativeColumns(i), "  "))
+}
+
+func showInitiative(w io.Writer, i task.Initiative) {
+	write(w, "%s %s\n", i.ID, i.Title)
+	write(
+		w,
+		"%s  tier %s  %s  from %s\n",
+		i.Status,
+		i.Tier,
+		i.Docket+projectSuffix(i.Focus),
+		i.Source,
+	)
+	write(w, "added %s%s\n", stamp(i.CreatedAt), when("  closed ", i.ClosedAt))
+	write(w, "%d open, %d done\n", i.Open, i.Done)
+
+	if i.Body != "" {
+		write(w, "\n%s\n", i.Body)
+	}
+
+	if len(i.Tasks) > 0 {
+		write(w, "\nTasks:\n")
+		table(w, i.Tasks)
+	}
+}

@@ -158,6 +158,43 @@ func TestRequests(t *testing.T) {
 			args: []string{"project", "edit", "keyforge/amasser", "--archived"},
 			want: "PATCH /api/projects/keyforge/amasser", body: `{"archived":true}`,
 		},
+		"dockets": {args: []string{"dockets"}, want: "GET /api/dockets"},
+		"docket add": {
+			args: []string{"docket", "add", "Home"},
+			want: "POST /api/dockets", body: `{"name":"Home"}`,
+		},
+		"docket edit": {
+			args: []string{"docket", "edit", "Home Base", "--name", "Home", "--tiers", "5"},
+			want: "PATCH /api/dockets/Home%20Base", body: `{"name":"Home","tiers":5}`,
+		},
+		"tier close": {args: []string{"tier", "close", "Code"}, want: "POST /api/dockets/Code/close-tier"},
+		"initiatives": {
+			args: []string{"initiatives"}, want: "GET /api/initiatives?all=false",
+		},
+		"initiatives, filters": {
+			args: []string{"initiatives", "--docket", "Life", "--all"},
+			want: "GET /api/initiatives?all=true&docket=Life",
+		},
+		"initiative show": {args: []string{"initiative", "show", "i-3"}, want: "GET /api/initiatives/I-3"},
+		"initiative add": {
+			args: []string{
+				"initiative", "add", "Ship it", "--docket", "Code", "--focus", "tasks", "--tier", "a", "--body", "-",
+			},
+			input: "the text\n", want: "POST /api/initiatives",
+			body: `{"title":"Ship it","body":"the text","docket":"Code","focus":"tasks","tier":"a"}`,
+		},
+		"initiative edit": {
+			args: []string{
+				"initiative", "edit", "I-3", "--title", "New", "--body", "", "--focus", "none", "--tier", "reserve",
+				"--before", "I-2", "--status", "done",
+			},
+			want: "PATCH /api/initiatives/I-3",
+			body: `{"title":"New","body":"","focus":null,"tier":"reserve","status":"done","before":"I-2"}`,
+		},
+		"initiative edit, after": {
+			args: []string{"initiative", "edit", "I-3", "--focus", "den", "--after", "T-4"},
+			want: "PATCH /api/initiatives/I-3", body: `{"focus":"den","after":"T-4"}`,
+		},
 		"project restore": {
 			args: []string{"project", "edit", "den", "--archived=false", "--path", "home/den"},
 			want: "PATCH /api/projects/den", body: `{"path":"home/den","archived":false}`,
@@ -190,23 +227,37 @@ func TestRequests(t *testing.T) {
 
 func TestWrongUse(t *testing.T) {
 	for name, args := range map[string][]string{
-		"no command":        {},
-		"unknown command":   {"nope"},
-		"half a command":    {"project"},
-		"empty --if":        {"status", "T-12", "active", "--if", ""},
-		"empty --if=":       {"status", "T-12", "active", "--if="},
-		"no name of a file": {"edit", "T-12", "--body-file", ""},
-		"add, no file name": {"add", "x", "-p", "den", "--body-file="},
-		"unknown flag":      {"next", "--nope"},
-		"bad number":        {"next", "--limit", "x"},
-		"no item":           {"show"},
-		"not an item":       {"show", "twelve"},
-		"title in two":      {"add", "A", "title", "-p", "den"},
-		"bad tier":          {"add", "A title", "-p", "den", "--tier", "Z"},
-		"nothing to change": {"edit", "T-12"},
-		"no change":         {"project", "edit", "den"},
-		"no blocker":        {"block", "T-12"},
-		"two bodies":        {"edit", "T-12", "--body", "a", "--body-file", "b"},
+		"no command":                {},
+		"unknown command":           {"nope"},
+		"half a command":            {"project"},
+		"empty --if":                {"status", "T-12", "active", "--if", ""},
+		"empty --if=":               {"status", "T-12", "active", "--if="},
+		"no name of a file":         {"edit", "T-12", "--body-file", ""},
+		"add, no file name":         {"add", "x", "-p", "den", "--body-file="},
+		"unknown flag":              {"next", "--nope"},
+		"bad number":                {"next", "--limit", "x"},
+		"no task":                   {"show"},
+		"not a task":                {"show", "twelve"},
+		"title in two":              {"add", "A", "title", "-p", "den"},
+		"bad tier":                  {"add", "A title", "-p", "den", "--tier", "Z"},
+		"nothing to change":         {"edit", "T-12"},
+		"no change":                 {"project", "edit", "den"},
+		"no blocker":                {"block", "T-12"},
+		"docket add, no name":       {"docket", "add"},
+		"docket edit, no change":    {"docket", "edit", "Code"},
+		"docket edit, bad tiers":    {"docket", "edit", "Code", "--tiers", "many"},
+		"tier close, no docket":     {"tier", "close"},
+		"half a tier command":       {"tier"},
+		"dockets, too many":         {"dockets", "Code"},
+		"initiatives, too many":     {"initiatives", "Code"},
+		"initiative show, none":     {"initiative", "show"},
+		"initiative show, a task":   {"initiative", "show", "T-3"},
+		"initiative add, no docket": {"initiative", "add", "Ship it"},
+		"initiative add, bad tier":  {"initiative", "add", "Ship it", "--docket", "Code", "--tier", "Z"},
+		"initiative edit, nothing":  {"initiative", "edit", "I-3"},
+		"initiative edit, bad tier": {"initiative", "edit", "I-3", "--tier", "none"},
+		"initiative edit, a task":   {"initiative", "edit", "T-3", "--title", "x"},
+		"two bodies":                {"edit", "T-12", "--body", "a", "--body-file", "b"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := newAPI(t, http.StatusOK, `{}`)
@@ -317,12 +368,12 @@ func TestEnvironment(t *testing.T) {
 }
 
 func TestOutput(t *testing.T) {
-	const items = `{"total":3,"tasks":[
+	const list = `{"total":3,"tasks":[
 		{"id":"T-1","project":"den","docket":"Code","title":"First","status":"ready","effective_tier":"B","open_blockers":[],"open_subtasks":2,"closed_subtasks":1},
 		{"id":"T-10","docket":"Life","title":"Second","status":"in_review","effective_tier":"Reserve",
 		 "open_blockers":["T-1"],"parent":"T-4"}]}`
 
-	a := newAPI(t, http.StatusOK, items)
+	a := newAPI(t, http.StatusOK, list)
 
 	want := `  T-1   ready      B        Code/den  First (1 of 3 subtasks closed)
   T-10  in_review  Reserve  Life      Second (subtask of T-4) (blocked by T-1)
@@ -332,7 +383,7 @@ func TestOutput(t *testing.T) {
 		t.Errorf("the list is\n%s\nwant\n%s", r.out, want)
 	}
 
-	if r := a.tasks("", "list", "--json"); strings.TrimSpace(r.out) != items {
+	if r := a.tasks("", "list", "--json"); strings.TrimSpace(r.out) != list {
 		t.Errorf("the JSON is %s", r.out)
 	}
 }
@@ -380,6 +431,98 @@ func TestHelp(t *testing.T) {
 
 		if again := tasks(nil, "", slices.Concat([]string{"help"}, words)...); again != r {
 			t.Errorf("tasks help %s and tasks %s --help differ", c.name, c.name)
+		}
+	}
+}
+
+func TestShowADocketAndInitiatives(t *testing.T) {
+	a := newAPI(t, http.StatusOK, `{"dockets":[{"name":"Code","tiers":["A","B","Reserve"],
+		"counts":{"A":{"open":2,"done":1,"initiatives":1},"B":{"open":0,"done":0,"initiatives":0},
+		"Reserve":{"open":3,"done":0,"initiatives":0}}}]}`)
+
+	r := a.tasks("", "dockets")
+	for _, text := range []string{
+		"Code  tiers A, B, Reserve\n", "A        2 open", "1 done", "1 initiatives", "Reserve  3 open",
+	} {
+		if !strings.Contains(r.out, text) {
+			t.Errorf("the dockets have no %q:\n%s", text, r.out)
+		}
+	}
+
+	a = newAPI(t, http.StatusOK, `{"initiatives":[
+		{"id":"I-3","docket":"Code","focus":"tasks","title":"Ship it","tier":"A","status":"open","open":2,"done":1},
+		{"id":"I-10","docket":"Life","title":"Move","tier":"Reserve","status":"done","open":0,"done":4}]}`)
+
+	want := `I-3   open  A        Code/tasks  Ship it  (2 open, 1 done)
+I-10  done  Reserve  Life        Move     (0 open, 4 done)
+`
+	if r := a.tasks("", "initiatives", "--all"); r.out != want {
+		t.Errorf("the initiatives are\n%s\nwant\n%s", r.out, want)
+	}
+
+	if r := newAPI(
+		t,
+		http.StatusOK,
+		`{"initiatives":[]}`,
+	).tasks("", "initiatives"); !strings.Contains(
+		r.out,
+		"no initiatives",
+	) {
+		t.Errorf("the output is %q", r.out)
+	}
+
+	a = newAPI(
+		t,
+		http.StatusOK,
+		`{"id":"I-3","docket":"Code","focus":"tasks","title":"Ship it","body":"The text",
+		"tier":"A","status":"open","source":"user","open":1,"done":0,"created_at":"2026-12-28T10:00:00Z",
+		"tasks":[{"id":"T-5","project":"tasks","docket":"Code","title":"Part","status":"ready","effective_tier":"A"}]}`,
+	)
+
+	r = a.tasks("", "initiative", "show", "I-3")
+	for _, text := range []string{
+		"I-3 Ship it\n", "open  tier A  Code/tasks  from user", "1 open, 0 done", "\nThe text\n",
+		"Tasks:\n  T-5  ready  A  Code/tasks  Part",
+	} {
+		if !strings.Contains(r.out, text) {
+			t.Errorf("the initiative has no %q:\n%s", text, r.out)
+		}
+	}
+
+	if r := a.tasks(
+		"",
+		"initiative",
+		"show",
+		"I-3",
+		"--json",
+	); !strings.Contains(
+		r.out,
+		`"tasks":[`,
+	) {
+		t.Errorf("the JSON is %s", r.out)
+	}
+}
+
+func TestShowKeepsTheSubtasksInJSON(t *testing.T) {
+	const detail = `{"id":"T-12","subtasks":[{"id":"T-14","title":"Part","status":"ready","project":"den"}]}`
+
+	r := newAPI(t, http.StatusOK, detail).tasks("", "show", "T-12", "--json")
+	if strings.TrimSpace(r.out) != detail {
+		t.Errorf("the JSON is %s", r.out)
+	}
+}
+
+func TestTheHelpNamesNoItem(t *testing.T) {
+	texts := []string{Help()}
+	for _, c := range commands {
+		texts = append(texts, c.help())
+	}
+
+	for _, text := range texts {
+		for _, word := range []string{"item", "milestone", "priority", "Priorities"} {
+			if strings.Contains(strings.ToLower(text), strings.ToLower(word)) {
+				t.Errorf("the help has the word %q:\n%s", word, text)
+			}
 		}
 	}
 }
