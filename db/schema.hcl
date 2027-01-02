@@ -1,6 +1,186 @@
-// The projects, items and their history. CI applies this schema with Atlas
-// before each deploy. The model is in docs/adr/0001.
+// The dockets, projects, initiatives and tasks, and the history of the tasks.
+// CI applies this schema with Atlas before each deploy. The model is in
+// docs/adr/0001 and docs/adr/0003.
+//
+// The names of the tables and some columns are from the first model: the
+// table items holds the tasks. CI stops at a plan that drops a table or a
+// column, so the columns and the table that the code no longer reads are
+// still here, and a later step drops them: items.milestone, items.priority,
+// projects.priority and the table milestones.
 schema "tasks" {}
+
+// A named list of commitments in tiers, such as Code, Life and Work (ADR
+// 0003).
+table "dockets" {
+  schema = schema.tasks
+
+  column "id" {
+    type = bigint
+    null = false
+    identity {
+      generated = ALWAYS
+    }
+  }
+
+  column "owner" {
+    type = text
+    null = false
+  }
+
+  column "name" {
+    type = text
+    null = false
+  }
+
+  // The number of lettered tiers, A to Y. The Reserve is extra and always
+  // last.
+  column "tiers" {
+    type    = smallint
+    null    = false
+    default = 3
+  }
+
+  column "created_at" {
+    type    = timestamptz
+    null    = false
+    default = sql("now()")
+  }
+
+  primary_key {
+    columns = [column.id]
+  }
+
+  index "dockets_owner_name" {
+    unique  = true
+    columns = [column.owner, column.name]
+  }
+
+  check "dockets_name_check" {
+    expr = "name <> ''"
+  }
+
+  check "dockets_tiers_check" {
+    expr = "tiers BETWEEN 1 AND 25"
+  }
+}
+
+// One outcome that can use more than one project of a docket. People see the
+// id as I-12.
+table "initiatives" {
+  schema = schema.tasks
+
+  column "id" {
+    type = bigint
+    null = false
+    identity {
+      generated = ALWAYS
+    }
+  }
+
+  column "owner" {
+    type = text
+    null = false
+  }
+
+  column "docket_id" {
+    type = bigint
+    null = false
+  }
+
+  column "title" {
+    type = text
+    null = false
+  }
+
+  column "body" {
+    type    = text
+    null    = false
+    default = ""
+  }
+
+  column "focus_project_id" {
+    type = bigint
+    null = true
+  }
+
+  // NULL is the Reserve. 0 is the Reserve too, 1 is A, 2 is B and so on.
+  column "tier" {
+    type = smallint
+    null = true
+  }
+
+  // The order among the tasks and the initiatives of the owner. Smaller is
+  // first.
+  column "ord" {
+    type    = double_precision
+    null    = false
+    default = 0
+  }
+
+  column "status" {
+    type    = text
+    null    = false
+    default = "open"
+  }
+
+  column "source" {
+    type = text
+    null = false
+  }
+
+  column "created_at" {
+    type    = timestamptz
+    null    = false
+    default = sql("now()")
+  }
+
+  column "updated_at" {
+    type    = timestamptz
+    null    = false
+    default = sql("now()")
+  }
+
+  column "closed_at" {
+    type = timestamptz
+    null = true
+  }
+
+  primary_key {
+    columns = [column.id]
+  }
+
+  foreign_key "initiatives_docket_fk" {
+    columns     = [column.docket_id]
+    ref_columns = [table.dockets.column.id]
+    on_delete   = RESTRICT
+  }
+
+  foreign_key "initiatives_focus_fk" {
+    columns     = [column.focus_project_id]
+    ref_columns = [table.projects.column.id]
+    on_delete   = RESTRICT
+  }
+
+  index "initiatives_docket" {
+    columns = [column.docket_id]
+  }
+
+  check "initiatives_title_check" {
+    expr = "title <> ''"
+  }
+
+  check "initiatives_tier_check" {
+    expr = "tier BETWEEN 0 AND 25"
+  }
+
+  check "initiatives_status_check" {
+    expr = "status IN ('open', 'done', 'dropped')"
+  }
+
+  check "initiatives_source_check" {
+    expr = "source IN ('user', 'agent', 'system')"
+  }
+}
 
 // A tree of projects. The address of a project is the slugs from the top,
 // such as "keyforge/amasser".
@@ -42,11 +222,27 @@ table "projects" {
     default = ""
   }
 
-  // 1 is the highest.
+  // Unused since the docket model. A later step drops it.
   column "priority" {
     type    = smallint
     null    = false
     default = 3
+  }
+
+  // The docket of the project. Every project below a top project has the
+  // docket of the top project. The store always sets it. It is NULL only in
+  // a row of the first model before the startup migration.
+  column "docket_id" {
+    type = bigint
+    null = true
+  }
+
+  // ranked: next shows the tasks in the order of the docket. random: next
+  // shuffles the tasks of the project.
+  column "task_order" {
+    type    = text
+    null    = false
+    default = "ranked"
   }
 
   // private hides the project and every project below it from the agent
@@ -84,6 +280,20 @@ table "projects" {
     on_delete   = RESTRICT
   }
 
+  foreign_key "projects_docket_fk" {
+    columns     = [column.docket_id]
+    ref_columns = [table.dockets.column.id]
+    on_delete   = RESTRICT
+  }
+
+  index "projects_docket" {
+    columns = [column.docket_id]
+  }
+
+  check "projects_task_order_check" {
+    expr = "task_order IN ('ranked', 'random')"
+  }
+
   index "projects_parent_slug" {
     unique  = true
     columns = [column.parent_id, column.slug]
@@ -114,8 +324,7 @@ table "projects" {
   }
 }
 
-// The text of a milestone. An item names its milestone by number, so a
-// milestone without a text has no row.
+// Unused since the docket model. A later step drops the table.
 table "milestones" {
   schema = schema.tasks
 
@@ -162,7 +371,8 @@ table "milestones" {
   }
 }
 
-// One piece of work. People see the number as T-12.
+// One task. People see the number as T-12. The table has the name of the
+// first model, where a task was an item.
 table "items" {
   schema = schema.tasks
 
@@ -174,9 +384,37 @@ table "items" {
     }
   }
 
+  // NULL for a task that has a docket and no project. A subtask has the
+  // project of its top task.
   column "project_id" {
     type = bigint
-    null = false
+    null = true
+  }
+
+  // The docket of a task without a project. NULL when project_id is set: the
+  // docket of the project counts.
+  column "docket_id" {
+    type = bigint
+    null = true
+  }
+
+  // NULL inherits the tier. 0 is the Reserve, 1 is A, 2 is B and so on.
+  column "tier" {
+    type = smallint
+    null = true
+  }
+
+  // The order among the tasks and the initiatives of the owner. Smaller is
+  // first.
+  column "ord" {
+    type    = double_precision
+    null    = false
+    default = 0
+  }
+
+  column "initiative_id" {
+    type = bigint
+    null = true
   }
 
   column "title" {
@@ -196,14 +434,14 @@ table "items" {
     default = ""
   }
 
-  // The item that this one is a subtask of. The store keeps the project and the
-  // milestone of a subtask equal to those of its parent.
+  // The task that this one is a subtask of. The store keeps the project and
+  // the docket of a subtask equal to those of its top task.
   column "parent" {
     type = bigint
     null = true
   }
 
-  // NULL is the backlog.
+  // Unused since the docket model. A later step drops it.
   column "milestone" {
     type = integer
     null = true
@@ -215,7 +453,7 @@ table "items" {
     default = "idea"
   }
 
-  // 1 is the highest.
+  // Unused since the docket model. A later step drops it.
   column "priority" {
     type    = smallint
     null    = false
@@ -258,6 +496,30 @@ table "items" {
     columns     = [column.project_id]
     ref_columns = [table.projects.column.id]
     on_delete   = RESTRICT
+  }
+
+  foreign_key "items_docket_fk" {
+    columns     = [column.docket_id]
+    ref_columns = [table.dockets.column.id]
+    on_delete   = RESTRICT
+  }
+
+  foreign_key "items_initiative_fk" {
+    columns     = [column.initiative_id]
+    ref_columns = [table.initiatives.column.id]
+    on_delete   = RESTRICT
+  }
+
+  index "items_initiative" {
+    columns = [column.initiative_id]
+  }
+
+  check "items_place_check" {
+    expr = "project_id IS NOT NULL OR docket_id IS NOT NULL"
+  }
+
+  check "items_tier_check" {
+    expr = "tier BETWEEN 0 AND 25"
   }
 
   foreign_key "items_parent_fk" {
