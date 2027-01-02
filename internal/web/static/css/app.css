@@ -92,7 +92,7 @@ h3 {
   margin: 0 auto;
 }
 
-.filter select {
+.filter .mk-select {
   flex: 1;
   min-width: 0;
 }

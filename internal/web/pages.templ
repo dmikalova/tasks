@@ -32,7 +32,7 @@ templ Home(v HomeView) {
 
 templ filter(v HomeView) {
 	<form class="filter" method="get" action="/">
-		<select name="project" aria-label="Project">
+		<select class="mk-select" name="project" aria-label="Project">
 			<option value="">All projects</option>
 			for _, p := range v.Projects {
 				<option value={ p.Path } selected?={ p.Path == v.Project }>{ p.Path }</option>
