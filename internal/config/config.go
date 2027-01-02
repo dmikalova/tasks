@@ -79,7 +79,7 @@ func callers(list string) []string {
 
 	for s := range strings.SplitSeq(list, ",") {
 		if s = strings.TrimSpace(s); s != "" {
-			out = append(out, s)
+			out = append(out, strings.ToLower(s))
 		}
 	}
 

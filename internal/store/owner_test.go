@@ -1,6 +1,8 @@
 package store
 
 import (
+	"context"
+	"slices"
 	"testing"
 
 	"github.com/dmikalova/tasks/internal/task"
@@ -95,8 +97,9 @@ func TestClaimGivesOnlyRowsWithoutAnOwner(t *testing.T) {
 		t.Fatalf("the claim is %d, %v", p, err)
 	}
 
-	if ps, _ := f.Projects(t.Context(), user2, true); len(ps) != 1 {
-		t.Errorf("the claimer has %d projects, want the one without an owner", len(ps))
+	ps, _ := f.Projects(t.Context(), user2, true)
+	if !slices.ContainsFunc(ps, func(p task.Project) bool { return p.Path == slug }) {
+		t.Errorf("the claimer does not have the project without an owner: %v", ps)
 	}
 
 	for _, v := range []task.Viewer{f.user} {
@@ -110,5 +113,26 @@ func TestClaimGivesOnlyRowsWithoutAnOwner(t *testing.T) {
 
 	if p, i, err := f.Claim(t.Context(), f.user.Account); err != nil || p+i != 0 {
 		t.Errorf("a second claim takes %d and %d rows, %v", p, i, err)
+	}
+}
+
+func TestClaimRefusesASlugOfTheClaimer(t *testing.T) {
+	f := open(t)
+
+	if _, err := f.pool.Exec(t.Context(),
+		`INSERT INTO tasks.projects (slug, name) VALUES ($1, 'old')`, f.top); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = f.pool.Exec(
+			context.Background(),
+			`DELETE FROM tasks.projects WHERE owner IS NULL AND slug = $1`,
+			f.top,
+		)
+	})
+
+	if _, _, err := f.Claim(t.Context(), f.user.Account); err == nil {
+		t.Error("the claim runs into a unique index")
 	}
 }

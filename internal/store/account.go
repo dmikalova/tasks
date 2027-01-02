@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/dmikalova/tasks/internal/task"
 )
 
 // The tables of an account and the query that reads their rows as JSON. An
@@ -14,6 +17,8 @@ import (
 var exportQueries = []struct{ name, query string }{
 	{"projects", `SELECT to_jsonb(t) FROM tasks.projects t WHERE t.owner = $1 ORDER BY t.id`},
 	{"items", `SELECT to_jsonb(t) FROM tasks.items t WHERE t.owner = $1 ORDER BY t.number`},
+	{"milestones", `SELECT to_jsonb(t) FROM tasks.milestones t
+		JOIN tasks.projects p ON p.id = t.project_id WHERE p.owner = $1 ORDER BY t.project_id, t.number`},
 	{"notes", `SELECT to_jsonb(t) FROM tasks.item_notes t
 		JOIN tasks.items i ON i.number = t.item WHERE i.owner = $1 ORDER BY t.id`},
 	{"refs", `SELECT to_jsonb(t) FROM tasks.item_refs t
@@ -108,6 +113,29 @@ func (s *Store) Claim(ctx context.Context, account string) (projects, items int6
 			writeLock,
 		); err != nil {
 			return fmt.Errorf("take the write lock: %w", err)
+		}
+
+		rows, err := tx.Query(ctx, `SELECT slug FROM tasks.projects
+			WHERE owner IS NULL AND parent_id IS NULL AND slug IN
+				(SELECT slug FROM tasks.projects WHERE owner = $1 AND parent_id IS NULL)`, account)
+		if err != nil {
+			return fmt.Errorf("check the claim: %w", err)
+		}
+
+		clash, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return fmt.Errorf("check the claim: %w", err)
+		}
+
+		if len(clash) > 0 {
+			return &task.Error{
+				Kind: task.Conflict,
+				Message: "the account has top projects with the same path as rows without an owner: " + strings.Join(
+					clash,
+					", ",
+				),
+				Hint: "Rename or archive those projects of the account, then claim again",
+			}
 		}
 
 		tag, err := tx.Exec(
