@@ -45,7 +45,6 @@ type Store interface {
 	Unblock(ctx context.Context, v task.Viewer, number, blocker int64) (task.Item, error)
 	Export(ctx context.Context, account string) (map[string][]json.RawMessage, error)
 	DeleteAccount(ctx context.Context, account string) error
-	Claim(ctx context.Context, account string) (projects, items int64, err error)
 }
 
 // Options are the parts of the server.

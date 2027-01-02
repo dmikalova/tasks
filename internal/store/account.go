@@ -5,11 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
-
-	"github.com/dmikalova/tasks/internal/task"
 )
 
 // The tables of an account and the query that reads their rows as JSON. An
@@ -97,67 +94,4 @@ func (s *Store) DeleteAccount(ctx context.Context, account string) error {
 
 		return nil
 	})
-}
-
-// Claim gives the rows that nobody owns to an account. It exists for the step
-// that gave the first rows an owner (T-138), and goes when that is done.
-func (s *Store) Claim(ctx context.Context, account string) (projects, items int64, err error) {
-	if account == "" {
-		return 0, 0, errNoAccount
-	}
-
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(
-			ctx,
-			`SELECT pg_advisory_xact_lock($1::bigint)`,
-			writeLock,
-		); err != nil {
-			return fmt.Errorf("take the write lock: %w", err)
-		}
-
-		rows, err := tx.Query(ctx, `SELECT slug FROM tasks.projects
-			WHERE owner IS NULL AND parent_id IS NULL AND slug IN
-				(SELECT slug FROM tasks.projects WHERE owner = $1 AND parent_id IS NULL)`, account)
-		if err != nil {
-			return fmt.Errorf("check the claim: %w", err)
-		}
-
-		clash, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return fmt.Errorf("check the claim: %w", err)
-		}
-
-		if len(clash) > 0 {
-			return &task.Error{
-				Kind: task.Conflict,
-				Message: "the account has top projects with the same path as rows without an owner: " + strings.Join(
-					clash,
-					", ",
-				),
-				Hint: "Rename or archive those projects of the account, then claim again",
-			}
-		}
-
-		tag, err := tx.Exec(
-			ctx,
-			`UPDATE tasks.projects SET owner = $1 WHERE owner IS NULL`,
-			account,
-		)
-		if err != nil {
-			return fmt.Errorf("claim the projects: %w", err)
-		}
-
-		projects = tag.RowsAffected()
-
-		tag, err = tx.Exec(ctx, `UPDATE tasks.items SET owner = $1 WHERE owner IS NULL`, account)
-		if err != nil {
-			return fmt.Errorf("claim the items: %w", err)
-		}
-
-		items = tag.RowsAffected()
-
-		return nil
-	})
-
-	return projects, items, err
 }

@@ -82,16 +82,16 @@ in the browser, and the choice of a task at random in a priority group.
 
 ## State of the build
 
-The code of 2027-01-01 has the model of the first text: items, one level of subtasks, milestones,
-priorities and two tokens for the API. The page only shows data.
+The code of 2027-01-02 has the model of the first text: items, one level of subtasks, milestones
+and priorities. The page only shows data.
 
-One step of [ADR 0002](0002-login-accounts-and-tokens-with-a-scope.md) is complete: the page uses
-the session of login.mklv.tech and the role `tasks-user`. The cookie `__Host-tasks` and the page
-`/login` are gone. These steps of ADR 0002 are not complete:
+The steps of [ADR 0002](0002-login-accounts-and-tokens-with-a-scope.md) are complete:
 
-- The rows have no owner. Each user with the role sees all the data.
-- The API and the CLI accept a personal token with a scope, and also the two fixed tokens. The fixed
-  tokens go when no client uses them.
+- The page uses the session of login.mklv.tech and the role `tasks-user`.
+- Each project and item has an owner, the account of the login service. The store shows only the
+  rows of the account of the token or the session.
+- The API and the CLI accept only a personal token with a scope. The two fixed tokens are gone.
+- The login service exports and deletes the data of an account at `/internal/users/{id}`.
 
 [README.md](../../README.md) and [AGENTS.md](../../AGENTS.md) describe
 that code. The tracker has a task for each step to the model of this text. Change this section

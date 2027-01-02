@@ -15,11 +15,10 @@ table "projects" {
     }
   }
 
-  // The account of the login service that owns the row (docs/adr/0002). NULL only
-  // for a row that nobody has claimed yet.
+  // The account of the login service that owns the row (docs/adr/0002).
   column "owner" {
     type = text
-    null = true
+    null = false
   }
 
   column "parent_id" {
@@ -188,7 +187,7 @@ table "items" {
   // The account that owns the item, as on its project.
   column "owner" {
     type = text
-    null = true
+    null = false
   }
 
   column "body" {

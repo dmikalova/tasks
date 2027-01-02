@@ -33,9 +33,3 @@ func TestASecondAccountSeesNothing(t *testing.T) {
 	s.must(other, "POST /api/projects", `{"path":"`+s.top+`"}`)
 	s.refused(ownerToken, "POST /api/projects", `{"path":"`+s.top+`"}`, http.StatusConflict)
 }
-
-func TestTheClaimNeedsAToken(t *testing.T) {
-	s := newSite(t)
-	s.refused("", "POST /api/claim", "", http.StatusUnauthorized)
-	s.must(signed("u-claim-empty", "tasks"), "POST /api/claim", "")
-}
