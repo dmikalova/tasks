@@ -337,7 +337,7 @@ func (s *Store) Next(
 				out.Waiting = append(out.Waiting, t)
 			case t.Status == task.StatusActive || t.Status == task.StatusInReview:
 				out.Active = append(out.Active, t)
-			case len(t.OpenBlockers) == 0:
+			case t.Status == task.StatusReady && len(t.OpenBlockers) == 0:
 				candidates = append(candidates, t)
 			}
 		}
@@ -357,8 +357,8 @@ func (s *Store) Next(
 }
 
 // tops maps the candidates to their top tasks, once each, keeping the order.
-// A top task that waits, is in work, or has a blocker is not offered: the
-// work on it is not next.
+// A top task that is not ready, or has a blocker, is not offered: the work on
+// it is not next.
 func tops(g *graph, open map[int64]task.Task, candidates []task.Task, limit int) []task.Task {
 	out := []task.Task{}
 	seen := map[int64]bool{}
@@ -369,16 +369,11 @@ func tops(g *graph, open map[int64]task.Task, candidates []task.Task, limit int)
 			top = c
 		}
 
-		if seen[top.Number] || len(top.OpenBlockers) > 0 {
+		if seen[top.Number] || len(top.OpenBlockers) > 0 || top.Status != task.StatusReady {
 			continue
 		}
 
 		seen[top.Number] = true
-
-		if top.Status == task.StatusWaiting || top.Status == task.StatusActive ||
-			top.Status == task.StatusInReview {
-			continue
-		}
 
 		if len(out) < limit {
 			out = append(out, top)

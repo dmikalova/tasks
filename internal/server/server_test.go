@@ -141,12 +141,12 @@ func (s *site) refused(token, route, body string, status int) task.Error {
 	return e
 }
 
-// add adds an item and returns its ID.
+// add adds a ready task and returns its ID.
 func (s *site) add(token, project, title string) string {
 	s.t.Helper()
 
 	return s.must(token, "POST /api/tasks",
-		`{"project":"`+project+`","title":"`+title+`"}`).ID
+		`{"project":"`+project+`","title":"`+title+`","status":"ready"}`).ID
 }
 
 func TestTheAPINeedsAToken(t *testing.T) {
@@ -213,7 +213,7 @@ func TestBadRequests(t *testing.T) {
 func TestClaim(t *testing.T) {
 	s := newSite(t)
 	route := "PATCH /api/tasks/" + s.add(agentToken, s.top, "x")
-	claim := `{"status":"active","if_status":"idea"}`
+	claim := `{"status":"active","if_status":"ready"}`
 
 	if got := s.must(agentToken, route, claim).Status; got != "active" {
 		t.Fatalf("the status is %v", got)
@@ -237,7 +237,7 @@ func TestTheWordsOfTheUser(t *testing.T) {
 	}
 
 	s.refused(agentToken, route, `{"source":"agent"}`, http.StatusForbidden)
-	s.must(agentToken, route, `{"status":"ready","title":"words"}`)
+	s.must(agentToken, route, `{"status":"waiting","title":"words"}`)
 	s.must(agentToken, "POST /api/tasks/"+id+"/notes", `{"body":"a note"}`)
 	s.must(ownerToken, route, `{"title":"other","body":"other"}`)
 
@@ -392,7 +392,7 @@ func TestAPrivateItemDoesNotExist(t *testing.T) {
 	// The requests of the agent changed nothing.
 	for _, id := range []string{p.item, p.child, p.moved} {
 		d := p.must(ownerToken, "GET /api/tasks/"+id, "")
-		if d.Status != "idea" || len(d.Notes)+len(d.Refs) > 0 {
+		if d.Status != "ready" || len(d.Notes)+len(d.Refs) > 0 {
 			t.Errorf("an agent changed the private item: %v", d)
 		}
 	}

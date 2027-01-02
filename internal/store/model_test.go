@@ -203,6 +203,7 @@ func TestNextIsInTheOrderOfTheDocketAndShowsTopTasks(t *testing.T) {
 	f.add(task.NewTask{Title: "b leaf 2", Parent: leaf.ID, Status: ready})
 	f.add(task.NewTask{Title: "c", Tier: "a", Status: ready})
 	f.add(task.NewTask{Title: "reserve", Status: ready})
+	f.add(task.NewTask{Title: "an idea", Tier: "a"}) // an idea is never next
 	f.add(task.NewTask{Title: "life", Docket: "Life", Tier: "a", Status: ready})
 
 	blocker := f.add(task.NewTask{Title: "blocker", Tier: "c", Status: ready})
@@ -637,9 +638,9 @@ func TestAPrivateTaskWithoutAProjectDoesNotExistForAnAgent(t *testing.T) {
 	)
 
 	for _, v := range []task.Viewer{f.agent, f.user} {
-		// An idea is next: next keeps the rules of the first model for the status.
+		// An idea is never next.
 		n := f.next(v, "", "Life")
-		if len(n.Next) != 1+map[task.Role]int{task.Owner: 1}[v.Role] {
+		if len(n.Next) != 0 {
 			t.Errorf("next for %s is %v", v.Role, titles(n.Next))
 		}
 	}
