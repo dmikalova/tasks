@@ -14,17 +14,17 @@ func TestASecondAccountSeesNothing(t *testing.T) {
 	otherAgent := signed("u2", "tasks:agents")
 
 	for _, token := range []string{other, otherAgent} {
-		s.refused(token, "GET /api/items/"+id, "", http.StatusNotFound)
-		s.refused(token, "PATCH /api/items/"+id, `{"title":"x"}`, http.StatusNotFound)
-		s.refused(token, "POST /api/items/"+id+"/notes", `{"body":"x"}`, http.StatusNotFound)
+		s.refused(token, "GET /api/tasks/"+id, "", http.StatusNotFound)
+		s.refused(token, "PATCH /api/tasks/"+id, `{"title":"x"}`, http.StatusNotFound)
+		s.refused(token, "POST /api/tasks/"+id+"/notes", `{"body":"x"}`, http.StatusNotFound)
 		s.refused(
 			token,
-			"POST /api/items",
+			"POST /api/tasks",
 			`{"project":"`+s.top+`","title":"x"}`,
 			http.StatusNotFound,
 		)
 
-		if total := s.must(token, "GET /api/items?q=mine", "").Total; total != 0 {
+		if total := s.must(token, "GET /api/tasks?q=mine", "").Total; total != 0 {
 			t.Errorf("the second account sees %d items", total)
 		}
 	}

@@ -48,10 +48,12 @@ type NewProject struct {
 	Path        string `json:"path"`
 	Name        string `json:"name,omitempty"`
 	Description string `json:"description,omitempty"`
-	// Priority 0 takes the priority of the project above.
-	Priority int `json:"priority,omitempty"`
 	// Visibility "" takes the default of ADR 0002.
 	Visibility string `json:"visibility,omitempty"`
+	// Docket "" takes the docket of the project above, or Code.
+	Docket string `json:"docket,omitempty"`
+	// Order "" is ranked.
+	Order string `json:"order,omitempty"`
 }
 
 // ProjectPatch is the request to change a project.
@@ -60,52 +62,93 @@ type ProjectPatch struct {
 	Path        Opt[string] `json:"path,omitzero"`
 	Name        Opt[string] `json:"name,omitzero"`
 	Description Opt[string] `json:"description,omitzero"`
-	Priority    Opt[int]    `json:"priority,omitzero"`
 	Visibility  Opt[string] `json:"visibility,omitzero"`
 	Archived    Opt[bool]   `json:"archived,omitzero"`
+	// Docket moves a top project, with every project below it, to a docket.
+	Docket Opt[string] `json:"docket,omitzero"`
+	Order  Opt[string] `json:"order,omitzero"`
 }
 
-// MilestoneText is the request to name a milestone. An absent field keeps
-// its value.
-type MilestoneText struct {
-	Project     string      `json:"project"`
-	Number      int         `json:"number"`
-	Title       Opt[string] `json:"title,omitzero"`
-	Description Opt[string] `json:"description,omitzero"`
+// NewDocket is the request to add a docket.
+type NewDocket struct {
+	Name string `json:"name"`
 }
 
-// NewItem is the request to add an item.
-type NewItem struct {
-	Project   string `json:"project,omitempty"`
-	Title     string `json:"title"`
-	Body      string `json:"body,omitempty"`
-	Milestone *int   `json:"milestone,omitempty"`
+// DocketPatch is the request to change a docket.
+type DocketPatch struct {
+	Name Opt[string] `json:"name,omitzero"`
+	// Tiers is the number of lettered tiers.
+	Tiers Opt[int] `json:"tiers,omitzero"`
+}
+
+// NewTask is the request to add a task.
+type NewTask struct {
+	// Project and Docket place the task. Use one of them, or Parent.
+	Project string `json:"project,omitempty"`
+	Docket  string `json:"docket,omitempty"`
+	Title   string `json:"title"`
+	Body    string `json:"body,omitempty"`
 	// Status "" is idea.
 	Status string `json:"status,omitempty"`
-	// Priority 0 is DefaultPriority.
-	Priority int `json:"priority,omitempty"`
 	// Source "" is the caller.
 	Source string `json:"source,omitempty"`
-	// Parent makes the item a subtask, with the project and the milestone of
-	// the parent.
+	// Parent makes the task a subtask, in the place of its top task.
 	Parent string `json:"parent,omitempty"`
+	// Tier is "A" to "Y" or "reserve". "" inherits the tier.
+	Tier string `json:"tier,omitempty"`
+	// Initiative is the ID of an initiative, such as "I-3".
+	Initiative string `json:"initiative,omitempty"`
 }
 
-// ItemPatch is the request to change an item.
-type ItemPatch struct {
-	Project   Opt[string] `json:"project,omitzero"`
-	Title     Opt[string] `json:"title,omitzero"`
-	Body      Opt[string] `json:"body,omitzero"`
-	Milestone Opt[int]    `json:"milestone,omitzero"`
-	Status    Opt[string] `json:"status,omitzero"`
-	Priority  Opt[int]    `json:"priority,omitzero"`
-	Source    Opt[string] `json:"source,omitzero"`
-	// Parent makes the item a subtask of another one. Null makes it an item of
+// Patch is the request to change a task.
+type Patch struct {
+	// Project moves the task, and every subtask, to a project. Null takes the
+	// task out of its project, into its docket.
+	Project Opt[string] `json:"project,omitzero"`
+	// Docket moves a task without a project to another docket.
+	Docket Opt[string] `json:"docket,omitzero"`
+	Title  Opt[string] `json:"title,omitzero"`
+	Body   Opt[string] `json:"body,omitzero"`
+	Status Opt[string] `json:"status,omitzero"`
+	Source Opt[string] `json:"source,omitzero"`
+	// Parent makes the task a subtask of another one. Null makes it a task of
 	// its own.
 	Parent Opt[string] `json:"parent,omitzero"`
-	// IfStatus makes the change only if the item has this status now, so two
-	// threads cannot claim one item.
+	// Tier is "A" to "Y", "reserve", or null to inherit.
+	Tier Opt[string] `json:"tier,omitzero"`
+	// Initiative is the ID of an initiative, or null.
+	Initiative Opt[string] `json:"initiative,omitzero"`
+	// Before and After put the task just before or after another entry, a task
+	// such as "T-12" or an initiative such as "I-3".
+	Before Opt[string] `json:"before,omitzero"`
+	After  Opt[string] `json:"after,omitzero"`
+	// IfStatus makes the change only if the task has this status now, so two
+	// threads cannot claim one task.
 	IfStatus Opt[string] `json:"if_status,omitzero"`
+}
+
+// NewInitiative is the request to add an initiative.
+type NewInitiative struct {
+	Title  string `json:"title"`
+	Body   string `json:"body,omitempty"`
+	Docket string `json:"docket"`
+	// Focus is the path of the focus project, in the docket.
+	Focus string `json:"focus,omitempty"`
+	// Tier is "A" to "Y" or "reserve". "" puts it in the Reserve.
+	Tier string `json:"tier,omitempty"`
+	// Source "" is the caller.
+	Source string `json:"source,omitempty"`
+}
+
+// InitiativePatch is the request to change an initiative.
+type InitiativePatch struct {
+	Title  Opt[string] `json:"title,omitzero"`
+	Body   Opt[string] `json:"body,omitzero"`
+	Focus  Opt[string] `json:"focus,omitzero"`
+	Tier   Opt[string] `json:"tier,omitzero"`
+	Status Opt[string] `json:"status,omitzero"`
+	Before Opt[string] `json:"before,omitzero"`
+	After  Opt[string] `json:"after,omitzero"`
 }
 
 // NewNote is the request to add a note.
@@ -123,16 +166,20 @@ type NewRef struct {
 	URL  string `json:"url,omitempty"`
 }
 
-// Filter picks items for a list. An empty field matches every item.
+// Filter picks tasks for a list. An empty field matches every task.
 type Filter struct {
 	// Project includes every project below it.
-	Project   string
-	Milestone *int
-	// Backlog picks the items without a milestone.
-	Backlog  bool
-	Statuses []string
-	Open     bool
-	Text     string
-	Limit    int
-	Offset   int
+	Project string
+	// Docket is the name of a docket.
+	Docket string
+	// Tier is the effective tier: "A" to "Y" or "reserve".
+	Tier string
+	// Initiative is an ID such as "I-3". It matches the tasks of the
+	// initiative, subtasks included.
+	Initiative string
+	Statuses   []string
+	Open       bool
+	Text       string
+	Limit      int
+	Offset     int
 }

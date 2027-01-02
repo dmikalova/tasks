@@ -1,0 +1,172 @@
+package store
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/dmikalova/tasks/internal/task"
+)
+
+// seedOld writes a row of the first model with plain SQL: no docket, no tier
+// and no order.
+func (f *fixture) seedOld(
+	project string,
+	title string,
+	milestone *int,
+	itemPriority int,
+	parent *int64,
+) int64 {
+	f.t.Helper()
+
+	var number int64
+
+	err := f.pool.QueryRow(f.t.Context(), `
+		INSERT INTO tasks.items (project_id, title, owner, milestone, priority, parent, status, source)
+		SELECT p.id, $2, $3, $4::int, $5, $6::bigint, 'ready', 'user'
+		FROM tasks.projects p WHERE p.owner = $3 AND p.slug = $1
+		RETURNING number`, project, title, f.user.Account, milestone, itemPriority, parent).Scan(&number)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+
+	return number
+}
+
+func TestMigrationMovesTheFirstModel(t *testing.T) {
+	f := open(t)
+	ctx := t.Context()
+	acct := f.user.Account
+
+	// The fixture made a project and the default dockets. Take them away, so
+	// the account is an account of the first model.
+	for _, q := range []string{
+		`DELETE FROM tasks.projects WHERE owner = $1`,
+		`DELETE FROM tasks.dockets WHERE owner = $1`,
+	} {
+		if _, err := f.pool.Exec(ctx, q, acct); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for slug, priority := range map[string]int{"high": 1, "low": 4} {
+		_, err := f.pool.Exec(ctx, `
+			INSERT INTO tasks.projects (slug, name, owner, priority) VALUES ($1, $1, $2, $3)`,
+			slug, acct, priority)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	two, five := 2, 5
+	inLow := f.seedOld("low", "low, no milestone", nil, 1, nil)
+	second := f.seedOld("high", "high, milestone 2", &two, 2, nil)
+	first := f.seedOld("high", "high, milestone 5", &five, 1, nil)
+	sub := f.seedOld("high", "sub of the second", &two, 3, &second)
+
+	if err := f.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	ds, err := f.Dockets(ctx, f.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	names := []string{}
+	for _, d := range ds {
+		names = append(names, d.Name)
+	}
+
+	expect(t, "the dockets", names, []string{"Code", "Life", "Work"})
+
+	// Code has a tier for the highest milestone. The others have three.
+	if len(ds[0].Tiers) != 6 || len(ds[1].Tiers) != 4 {
+		t.Errorf("the tiers are %v and %v", ds[0].Tiers, ds[1].Tiers)
+	}
+
+	tier := func(number int64) (string, string) {
+		d := f.detailAs(f.user, number)
+		own := "none"
+
+		if d.Tier != nil {
+			own = *d.Tier
+		}
+
+		return own, d.EffectiveTier
+	}
+
+	for _, c := range []struct {
+		number  int64
+		own, in string
+	}{
+		{first, "E", "E"}, {second, "B", "B"},
+		// A subtask keeps no tier of its own. It follows its top task.
+		{sub, "none", "B"},
+		// No milestone: the Reserve.
+		{inLow, "none", "Reserve"},
+	} {
+		if own, eff := tier(c.number); own != c.own || eff != c.in {
+			t.Errorf(
+				"%s has the tier %s and %s, want %s and %s",
+				task.ID(c.number),
+				own,
+				eff,
+				c.own,
+				c.in,
+			)
+		}
+	}
+
+	ps, err := f.Projects(ctx, f.user, false)
+	if err != nil || len(ps) != 2 || ps[0].Docket != "Code" || ps[1].Docket != "Code" {
+		t.Errorf("the projects are %+v, %v", ps, err)
+	}
+
+	// The old order gives the first order: project priority, then task
+	// priority, then number. Here it is also the order of the entries.
+	var ords []int64
+
+	for _, n := range []int64{first, second, sub, inLow} {
+		var ord float64
+		if err := f.pool.QueryRow(ctx, `SELECT ord FROM tasks.items WHERE number = $1`, n).
+			Scan(&ord); err != nil {
+			t.Fatal(err)
+		}
+
+		ords = append(ords, int64(ord))
+	}
+
+	if !slices.Equal(ords, []int64{1, 2, 3, 4}) {
+		t.Errorf("the orders are %v", ords)
+	}
+
+	// A second run changes nothing, and keeps what the user set after the
+	// first one.
+	f.edit2(f.user, inLow, task.Patch{Tier: task.Some("a"), Before: task.Some(task.ID(first))})
+	f.edit2(f.user, first, task.Patch{Tier: task.Null[string]()})
+
+	if err := f.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if own, _ := tier(inLow); own != "A" {
+		t.Errorf("the second run set the tier to %s", own)
+	}
+
+	if own, _ := tier(first); own != "none" {
+		t.Errorf("the second run brought back the milestone: tier %s", own)
+	}
+
+	got := f.listed(f.user, task.Filter{})
+	expect(
+		t,
+		"the order after the second run",
+		got,
+		[]string{
+			"low, no milestone",
+			"high, milestone 2",
+			"sub of the second",
+			"high, milestone 5",
+		},
+	)
+}

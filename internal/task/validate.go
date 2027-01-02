@@ -22,8 +22,6 @@ const (
 	maxName   = 200
 	maxTokens = 1_000_000_000_000
 	maxUSD    = 100_000
-	// MaxMilestone is the highest milestone number.
-	MaxMilestone = 999
 )
 
 var slugs = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$`)
@@ -91,26 +89,6 @@ func line(field, value string, limit int) error {
 	}
 }
 
-func priority(p int) error {
-	if p < 1 || p > 4 {
-		return invalid("Use 1 (highest) to 4 (lowest)", "priority %d is out of range", p)
-	}
-
-	return nil
-}
-
-func milestone(n int) error {
-	if n < 1 || n > MaxMilestone {
-		return invalid(
-			"Use a number from 1. For the backlog, leave the milestone out or send null",
-			"milestone %d is out of range",
-			n,
-		)
-	}
-
-	return nil
-}
-
 func noNull[T any](field string, o Opt[T]) error {
 	if o.Null {
 		return invalid("Leave "+field+" out to keep its value", "%s cannot be null", field)
@@ -150,8 +128,9 @@ func (n NewProject) Validate() error {
 		CheckPath(n.Path),
 		text("name", n.Name, maxName),
 		text("description", n.Description, maxText),
-		orZero(n.Priority, 0, priority),
 		orZero(n.Visibility, "", visibility),
+		orZero(n.Docket, "", docketName),
+		orZero(n.Order, "", order),
 	)
 }
 
@@ -176,105 +155,233 @@ func longText(field string) func(string) error {
 	return func(s string) error { return text(field, s, maxText) }
 }
 
+func docketName(s string) error { return line("docket", s, maxName) }
+
+func order(s string) error { return oneOf("order", s, Orders) }
+
+func initiativeStatus(s string) error { return oneOf("status", s, InitiativeStatuses) }
+
 // Validate checks the request.
 func (p ProjectPatch) Validate() error {
 	return first(
 		ifSet("path", p.Path, CheckPath),
 		ifSet("name", p.Name, func(s string) error { return line("name", s, maxName) }),
 		ifSet("description", p.Description, longText("description")),
-		ifSet("priority", p.Priority, priority),
 		ifSet("visibility", p.Visibility, visibility),
 		noNull("archived", p.Archived),
+		ifSet("docket", p.Docket, docketName),
+		ifSet("order", p.Order, order),
 	)
 }
 
 // Validate checks the request.
-func (m MilestoneText) Validate() error {
+func (n NewDocket) Validate() error { return docketName(n.Name) }
+
+// Validate checks the request.
+func (p DocketPatch) Validate() error {
 	return first(
-		CheckPath(m.Project),
-		milestone(m.Number),
-		ifSet("title", m.Title, func(s string) error { return text("title", s, maxTitle) }),
-		ifSet("description", m.Description, longText("description")),
+		ifSet("name", p.Name, docketName),
+		ifSet("tiers", p.Tiers, func(n int) error {
+			if n < 1 || n > MaxTiers {
+				return invalid("Use a number from 1 to 25", "%d tiers is out of range", n)
+			}
+
+			return nil
+		}),
 	)
 }
 
-// Validate checks the request.
-func (n NewItem) Validate() error {
-	if n.Parent != "" {
-		if err := n.validateSubtask(); err != nil {
-			return err
-		}
-	} else if n.Project == "" {
-		return invalid("Name the project, such as: -p keyforge/amasser", "the item has no project")
-	}
-
-	err := first(
-		orZero(n.Project, "", CheckPath),
-		title(n.Title),
-		text("body", n.Body, maxText),
-		orZero(n.Status, "", status),
-		orZero(n.Priority, 0, priority),
-		orZero(n.Source, "", source),
-	)
-	if err != nil || n.Milestone == nil {
-		return err
-	}
-
-	return milestone(*n.Milestone)
-}
-
-func (n NewItem) validateSubtask() error {
-	if n.Project != "" || n.Milestone != nil {
-		return ownPlace()
-	}
-
-	return itemID(n.Parent)
-}
-
-func (p ItemPatch) validateParent() error {
-	if !p.Parent.Set || p.Parent.Null {
-		return nil
-	}
-
-	if p.Project.Set || p.Milestone.Set {
-		return ownPlace()
-	}
-
-	return itemID(p.Parent.Value)
-}
-
-func ownPlace() error {
-	return invalid(
-		"Leave out the project and the milestone",
-		"a subtask has the project and the milestone of its parent",
-	)
-}
-
-func itemID(s string) error {
-	if _, ok := ParseID(s); !ok {
-		return invalid("Give an item such as T-12", "the parent %s is not an item", quote(s))
+func tier(s string) error {
+	if _, ok := ParseTier(s); !ok {
+		return invalid(
+			"Use a letter from A to Y, or reserve",
+			"the tier %s is not known",
+			quote(s),
+		)
 	}
 
 	return nil
 }
 
+// tierPatch checks a tier that can also be cleared with null or "none".
+func tierPatch(o Opt[string]) error {
+	if !o.Set || o.Null || IsNoTier(o.Value) {
+		return nil
+	}
+
+	return tier(o.Value)
+}
+
+// ResolveTier reads the tier of a patch. Set is false if the field is
+// absent. A nil tier clears the value.
+func ResolveTier(o Opt[string]) (set bool, tier *int, err error) {
+	if err := tierPatch(o); err != nil || !o.Set {
+		return false, nil, err
+	}
+
+	if o.Null || IsNoTier(o.Value) {
+		return true, nil, nil
+	}
+
+	t, _ := ParseTier(o.Value)
+
+	return true, &t, nil
+}
+
+func initiativeRef(s string) error {
+	if _, ok := ParseInitiativeID(s); !ok || !hasPrefixFold(s, "I-") {
+		return invalid("Give an initiative such as I-3", "%s is not an initiative", quote(s))
+	}
+
+	return nil
+}
+
+func entryRef(field string) func(string) error {
+	return func(s string) error {
+		if _, ok := ParseEntry(s); !ok {
+			return invalid(
+				"Give a task such as T-12 or an initiative such as I-3",
+				"%s %s is not a task or an initiative",
+				field,
+				quote(s),
+			)
+		}
+
+		return nil
+	}
+}
+
+// checkPlace checks before and after: one of them at most.
+func checkPlace(before, after Opt[string]) error {
+	if before.Set && after.Set {
+		return invalid("Use before or after, not both", "before and after are both set")
+	}
+
+	return first(
+		ifSet("before", before, entryRef("before")),
+		ifSet("after", after, entryRef("after")),
+	)
+}
+
 // Validate checks the request.
-func (p ItemPatch) Validate() error {
-	err := first(
-		ifSet("project", p.Project, CheckPath),
+func (n NewTask) Validate() error {
+	places := 0
+
+	for _, s := range []string{n.Project, n.Docket, n.Parent} {
+		if s != "" {
+			places++
+		}
+	}
+
+	switch {
+	case places == 0:
+		return invalid(
+			"Name the project, such as: -p keyforge/amasser, or the docket: --docket Life",
+			"the task has no project and no docket",
+		)
+	case n.Parent != "" && places > 1:
+		return ownPlace()
+	case places > 1:
+		return invalid(
+			"Give the project or the docket. A project has a docket",
+			"the task has a project and a docket",
+		)
+	}
+
+	return first(
+		orZero(n.Project, "", CheckPath),
+		orZero(n.Docket, "", docketName),
+		orZero(n.Parent, "", taskID),
+		title(n.Title),
+		text("body", n.Body, maxText),
+		orZero(n.Status, "", status),
+		orZero(n.Source, "", source),
+		orZero(n.Tier, "", tier),
+		orZero(n.Initiative, "", initiativeRef),
+	)
+}
+
+func ownPlace() error {
+	return invalid(
+		"Leave out the project and the docket",
+		"a subtask has the project and the docket of its top task",
+	)
+}
+
+func taskID(s string) error {
+	if _, ok := ParseID(s); !ok || hasPrefixFold(s, "I-") {
+		return invalid("Give a task such as T-12", "the parent %s is not a task", quote(s))
+	}
+
+	return nil
+}
+
+func (p Patch) validatePlace() error {
+	newProject := p.Project.Set && !p.Project.Null
+
+	switch {
+	case p.Parent.Set && !p.Parent.Null && (p.Project.Set || p.Docket.Set):
+		return ownPlace()
+	case newProject && p.Docket.Set:
+		return invalid(
+			"Give the project or the docket. A project has a docket",
+			"the task gets a project and a docket",
+		)
+	}
+
+	return first(
+		ifSetOrNull("project", p.Project, CheckPath),
+		ifSet("docket", p.Docket, docketName),
+		ifSetOrNull("parent", p.Parent, taskID),
+	)
+}
+
+// ifSetOrNull is ifSet for a field that null clears.
+func ifSetOrNull[T any](_ string, o Opt[T], check func(T) error) error {
+	if !o.Set || o.Null {
+		return nil
+	}
+
+	return check(o.Value)
+}
+
+// Validate checks the request.
+func (p Patch) Validate() error {
+	return first(
+		p.validatePlace(),
 		ifSet("title", p.Title, title),
 		ifSet("body", p.Body, longText("body")),
 		ifSet("status", p.Status, status),
-		ifSet("priority", p.Priority, priority),
 		ifSet("source", p.Source, source),
 		ifSet("if_status", p.IfStatus, status),
-		p.validateParent(),
+		tierPatch(p.Tier),
+		ifSetOrNull("initiative", p.Initiative, initiativeRef),
+		checkPlace(p.Before, p.After),
 	)
-	if err != nil || !p.Milestone.Set || p.Milestone.Null {
-		return err
-	}
+}
 
-	return milestone(p.Milestone.Value)
+// Validate checks the request.
+func (n NewInitiative) Validate() error {
+	return first(
+		title(n.Title),
+		text("body", n.Body, maxText),
+		docketName(n.Docket),
+		orZero(n.Focus, "", CheckPath),
+		orZero(n.Tier, "", tier),
+		orZero(n.Source, "", source),
+	)
+}
+
+// Validate checks the request.
+func (p InitiativePatch) Validate() error {
+	return first(
+		ifSet("title", p.Title, title),
+		ifSet("body", p.Body, longText("body")),
+		ifSetOrNull("focus", p.Focus, CheckPath),
+		tierPatch(p.Tier),
+		ifSet("status", p.Status, initiativeStatus),
+		checkPlace(p.Before, p.After),
+	)
 }
 
 // Validate checks the request.
@@ -361,11 +468,11 @@ func (f Filter) Validate() error {
 		}
 	}
 
-	if f.Milestone != nil {
-		if err := milestone(*f.Milestone); err != nil {
-			return err
-		}
-	}
-
-	return first(orZero(f.Project, "", CheckPath), text("query", f.Text, maxTitle))
+	return first(
+		orZero(f.Project, "", CheckPath),
+		orZero(f.Docket, "", docketName),
+		orZero(f.Tier, "", tier),
+		orZero(f.Initiative, "", initiativeRef),
+		text("query", f.Text, maxTitle),
+	)
 }

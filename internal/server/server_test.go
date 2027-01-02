@@ -96,7 +96,7 @@ type answer struct {
 	Status     string       `json:"status"`
 	Visibility string       `json:"visibility"`
 	Total      int          `json:"total"`
-	Next       []task.Item  `json:"next"`
+	Next       []task.Task  `json:"next"`
 	Notes      []task.Note  `json:"notes"`
 	Refs       []task.Ref   `json:"refs"`
 	BlockedBy  []task.Brief `json:"blocked_by"`
@@ -145,15 +145,15 @@ func (s *site) refused(token, route, body string, status int) task.Error {
 func (s *site) add(token, project, title string) string {
 	s.t.Helper()
 
-	return s.must(token, "POST /api/items",
-		`{"project":"`+project+`","title":"`+title+`","milestone":1}`).ID
+	return s.must(token, "POST /api/tasks",
+		`{"project":"`+project+`","title":"`+title+`"}`).ID
 }
 
 func TestTheAPINeedsAToken(t *testing.T) {
 	s := newSite(t)
 
 	for _, token := range []string{"", "wrong", agentToken + "x"} {
-		for _, route := range []string{"GET /api/next", "GET /api/items/T-1", "GET /api/none"} {
+		for _, route := range []string{"GET /api/next", "GET /api/tasks/T-1", "GET /api/none"} {
 			s.refused(token, route, "", http.StatusUnauthorized)
 		}
 	}
@@ -175,32 +175,29 @@ func TestBadRequests(t *testing.T) {
 		route, body string
 		status      int
 	}{
-		"not JSON":          {"POST /api/items", `{`, 400},
-		"two values":        {"POST /api/items", `{} {}`, 400},
-		"unknown field":     {"POST /api/items", `{"titel":"x"}`, 400},
-		"no project":        {"POST /api/items", `{"title":"x"}`, 400},
-		"no title":          {"POST /api/items", `{"project":"` + s.top + `","title":" "}`, 400},
-		"bad status":        {"PATCH /api/items/" + id, `{"status":"open"}`, 400},
-		"null status":       {"PATCH /api/items/" + id, `{"status":null}`, 400},
-		"empty if_status":   {"PATCH /api/items/" + id, `{"status":"active","if_status":""}`, 400},
-		"parent, no item":   {"POST /api/items", `{"parent":"x","title":"x"}`, 400},
-		"parent, project":   {"POST /api/items", `{"parent":"` + id + `","project":"` + s.top + `","title":"x"}`, 400},
-		"parent, milestone": {"PATCH /api/items/" + id, `{"parent":"T-1","milestone":1}`, 400},
-		"bad priority":      {"PATCH /api/items/" + id, `{"priority":5}`, 400},
-		"milestone 0":       {"PATCH /api/items/" + id, `{"milestone":0}`, 400},
-		"NUL":               {"POST /api/items/" + id + "/notes", `{"body":"a\u0000b"}`, 400},
-		"empty note":        {"POST /api/items/" + id + "/notes", `{"body":""}`, 400},
-		"script URL":        {"POST /api/items/" + id + "/refs", `{"kind":"url","url":"javascript:alert(1)"}`, 400},
-		"commit, no repo":   {"POST /api/items/" + id + "/refs", `{"kind":"commit","ref":"abc"}`, 400},
-		"negative cost":     {"PUT /api/items/" + id + "/costs", `{"thread":"t","provider":"p","model":"m","usd":-1}`, 400},
-		"bad ID":            {"GET /api/items/twelve", "", 400},
-		"huge ID":           {"GET /api/items/T-9223372036854775807", "", 404},
+		"not JSON":          {"POST /api/tasks", `{`, 400},
+		"two values":        {"POST /api/tasks", `{} {}`, 400},
+		"unknown field":     {"POST /api/tasks", `{"titel":"x"}`, 400},
+		"no project":        {"POST /api/tasks", `{"title":"x"}`, 400},
+		"no title":          {"POST /api/tasks", `{"project":"` + s.top + `","title":" "}`, 400},
+		"bad status":        {"PATCH /api/tasks/" + id, `{"status":"open"}`, 400},
+		"null status":       {"PATCH /api/tasks/" + id, `{"status":null}`, 400},
+		"empty if_status":   {"PATCH /api/tasks/" + id, `{"status":"active","if_status":""}`, 400},
+		"parent, no item":   {"POST /api/tasks", `{"parent":"x","title":"x"}`, 400},
+		"parent, project":   {"POST /api/tasks", `{"parent":"` + id + `","project":"` + s.top + `","title":"x"}`, 400},
+		"NUL":               {"POST /api/tasks/" + id + "/notes", `{"body":"a\u0000b"}`, 400},
+		"empty note":        {"POST /api/tasks/" + id + "/notes", `{"body":""}`, 400},
+		"script URL":        {"POST /api/tasks/" + id + "/refs", `{"kind":"url","url":"javascript:alert(1)"}`, 400},
+		"commit, no repo":   {"POST /api/tasks/" + id + "/refs", `{"kind":"commit","ref":"abc"}`, 400},
+		"negative cost":     {"PUT /api/tasks/" + id + "/costs", `{"thread":"t","provider":"p","model":"m","usd":-1}`, 400},
+		"bad ID":            {"GET /api/tasks/twelve", "", 400},
+		"huge ID":           {"GET /api/tasks/T-9223372036854775807", "", 404},
 		"bad limit":         {"GET /api/next?limit=x", "", 400},
-		"bad list status":   {"GET /api/items?status=open", "", 400},
-		"NUL in the search": {"GET /api/items?q=%00", "", 400},
+		"bad list status":   {"GET /api/tasks?status=open", "", 400},
+		"NUL in the search": {"GET /api/tasks?q=%00", "", 400},
 		"bad project path":  {"POST /api/projects", `{"path":"Bad Path"}`, 400},
 		"no project above":  {"POST /api/projects", `{"path":"` + s.top + `/no/such"}`, 404},
-		"large body":        {"POST /api/items", `{"body":"` + strings.Repeat("a", maxBody) + `"}`, 413},
+		"large body":        {"POST /api/tasks", `{"body":"` + strings.Repeat("a", maxBody) + `"}`, 413},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s.t = t
@@ -215,7 +212,7 @@ func TestBadRequests(t *testing.T) {
 
 func TestClaim(t *testing.T) {
 	s := newSite(t)
-	route := "PATCH /api/items/" + s.add(agentToken, s.top, "x")
+	route := "PATCH /api/tasks/" + s.add(agentToken, s.top, "x")
 	claim := `{"status":"active","if_status":"idea"}`
 
 	if got := s.must(agentToken, route, claim).Status; got != "active" {
@@ -230,7 +227,7 @@ func TestClaim(t *testing.T) {
 func TestTheWordsOfTheUser(t *testing.T) {
 	s := newSite(t)
 	id := s.add(ownerToken, s.top, "words")
-	route := "PATCH /api/items/" + id
+	route := "PATCH /api/tasks/" + id
 
 	for _, body := range []string{`{"title":"other"}`, `{"body":"other"}`, `{"status":"ready","body":"x"}`} {
 		e := s.refused(agentToken, route, body, http.StatusForbidden)
@@ -240,16 +237,16 @@ func TestTheWordsOfTheUser(t *testing.T) {
 	}
 
 	s.refused(agentToken, route, `{"source":"agent"}`, http.StatusForbidden)
-	s.must(agentToken, route, `{"status":"ready","priority":1,"title":"words"}`)
-	s.must(agentToken, "POST /api/items/"+id+"/notes", `{"body":"a note"}`)
+	s.must(agentToken, route, `{"status":"ready","title":"words"}`)
+	s.must(agentToken, "POST /api/tasks/"+id+"/notes", `{"body":"a note"}`)
 	s.must(ownerToken, route, `{"title":"other","body":"other"}`)
 
-	own := "PATCH /api/items/" + s.add(agentToken, s.top, "mine")
+	own := "PATCH /api/tasks/" + s.add(agentToken, s.top, "mine")
 	s.must(agentToken, own, `{"title":"other"}`)
 
-	quoted := s.must(agentToken, "POST /api/items",
+	quoted := s.must(agentToken, "POST /api/tasks",
 		`{"project":"`+s.top+`","title":"the user said so","source":"user"}`)
-	s.refused(agentToken, "PATCH /api/items/"+quoted.ID, `{"title":"other"}`,
+	s.refused(agentToken, "PATCH /api/tasks/"+quoted.ID, `{"title":"other"}`,
 		http.StatusForbidden)
 }
 
@@ -300,15 +297,13 @@ func newPrivate(t *testing.T) *private {
 
 	s.must(ownerToken, "POST /api/projects", `{"path":"`+p.project+`","visibility":"agents"}`)
 	s.must(ownerToken, "POST /api/projects", `{"path":"`+p.below+`","visibility":"agents"}`)
-	s.must(ownerToken, "PUT /api/milestones",
-		`{"project":"`+p.project+`","number":1,"title":"`+secret+`"}`)
 
 	p.item = s.add(ownerToken, p.project, secret+" item")
 	p.child = s.add(ownerToken, p.below, secret+" child")
 	p.moved = s.add(ownerToken, p.project, secret+" moved")
 	p.visible = s.add(agentToken, s.top, "visible")
 
-	s.must(ownerToken, "PUT /api/items/"+p.item+"/blockers/"+p.visible, "")
+	s.must(ownerToken, "PUT /api/tasks/"+p.item+"/blockers/"+p.visible, "")
 	s.must(ownerToken, "PATCH /api/projects/"+p.project, `{"visibility":"private"}`)
 	s.link(p.visible, p.moved)
 
@@ -348,27 +343,25 @@ func TestAPrivateItemDoesNotExist(t *testing.T) {
 	noProject := p.top + "-none"
 
 	for _, tc := range []struct{ route, body string }{
-		{"GET /api/items/ITEM", ""},
-		{"PATCH /api/items/ITEM", `{"status":"done"}`},
-		{"PATCH /api/items/ITEM", `{"status":"done","if_status":"ready"}`},
-		{"PATCH /api/items/ITEM", `{"title":"x"}`},
-		{"PATCH /api/items/ITEM", `{"project":"` + p.top + `"}`},
-		{"PATCH /api/items/" + p.visible, `{"project":"PROJECT"}`},
-		{"PATCH /api/items/ITEM", `{"parent":"` + p.visible + `"}`},
-		{"PATCH /api/items/" + p.visible, `{"parent":"ITEM"}`},
-		{"POST /api/items", `{"parent":"ITEM","title":"x"}`},
-		{"POST /api/items/ITEM/notes", `{"body":"x"}`},
-		{"POST /api/items/ITEM/refs", `{"kind":"deploy","ref":"1"}`},
-		{"PUT /api/items/ITEM/costs", `{"thread":"t","provider":"p","model":"m"}`},
-		{"PUT /api/items/ITEM/blockers/" + p.visible, ""},
-		{"PUT /api/items/" + p.visible + "/blockers/ITEM", ""},
-		{"DELETE /api/items/ITEM/blockers/" + p.visible, ""},
-		{"DELETE /api/items/" + p.visible + "/blockers/ITEM", ""},
-		{"GET /api/items?project=PROJECT", ""},
+		{"GET /api/tasks/ITEM", ""},
+		{"PATCH /api/tasks/ITEM", `{"status":"done"}`},
+		{"PATCH /api/tasks/ITEM", `{"status":"done","if_status":"ready"}`},
+		{"PATCH /api/tasks/ITEM", `{"title":"x"}`},
+		{"PATCH /api/tasks/ITEM", `{"project":"` + p.top + `"}`},
+		{"PATCH /api/tasks/" + p.visible, `{"project":"PROJECT"}`},
+		{"PATCH /api/tasks/ITEM", `{"parent":"` + p.visible + `"}`},
+		{"PATCH /api/tasks/" + p.visible, `{"parent":"ITEM"}`},
+		{"POST /api/tasks", `{"parent":"ITEM","title":"x"}`},
+		{"POST /api/tasks/ITEM/notes", `{"body":"x"}`},
+		{"POST /api/tasks/ITEM/refs", `{"kind":"deploy","ref":"1"}`},
+		{"PUT /api/tasks/ITEM/costs", `{"thread":"t","provider":"p","model":"m"}`},
+		{"PUT /api/tasks/ITEM/blockers/" + p.visible, ""},
+		{"PUT /api/tasks/" + p.visible + "/blockers/ITEM", ""},
+		{"DELETE /api/tasks/ITEM/blockers/" + p.visible, ""},
+		{"DELETE /api/tasks/" + p.visible + "/blockers/ITEM", ""},
+		{"GET /api/tasks?project=PROJECT", ""},
 		{"GET /api/next?project=PROJECT", ""},
-		{"GET /api/milestones?project=PROJECT", ""},
-		{"PUT /api/milestones", `{"project":"PROJECT","number":1,"title":"x"}`},
-		{"POST /api/items", `{"project":"PROJECT","title":"x"}`},
+		{"POST /api/tasks", `{"project":"PROJECT","title":"x"}`},
 		{"POST /api/projects", `{"path":"PROJECT/new"}`},
 		{"PATCH /api/projects/PROJECT", `{"name":"x"}`},
 		{"PATCH /api/projects/PROJECT", `{"visibility":"agents"}`},
@@ -398,7 +391,7 @@ func TestAPrivateItemDoesNotExist(t *testing.T) {
 
 	// The requests of the agent changed nothing.
 	for _, id := range []string{p.item, p.child, p.moved} {
-		d := p.must(ownerToken, "GET /api/items/"+id, "")
+		d := p.must(ownerToken, "GET /api/tasks/"+id, "")
 		if d.Status != "idea" || len(d.Notes)+len(d.Refs) > 0 {
 			t.Errorf("an agent changed the private item: %v", d)
 		}
@@ -413,14 +406,13 @@ func TestNoAnswerNamesAPrivateItem(t *testing.T) {
 	for _, route := range []string{
 		"GET /api/projects",
 		"GET /api/projects?archived=true",
-		"GET /api/items?limit=1000",
-		"GET /api/items?q=" + secret,
-		"GET /api/items?q=" + p.item,
-		"GET /api/items?project=" + p.top,
+		"GET /api/tasks?limit=1000",
+		"GET /api/tasks?q=" + secret,
+		"GET /api/tasks?q=" + p.item,
+		"GET /api/tasks?project=" + p.top,
 		"GET /api/next?limit=200",
 		"GET /api/next?project=" + p.top,
-		"GET /api/milestones?project=" + p.top,
-		"GET /api/items/" + p.visible,
+		"GET /api/tasks/" + p.visible,
 	} {
 		w := p.do(agentToken, route, "")
 		if w.Code != http.StatusOK {
@@ -436,7 +428,7 @@ func TestNoAnswerNamesAPrivateItem(t *testing.T) {
 		}
 	}
 
-	if total := p.must(agentToken, "GET /api/items?q="+secret, "").Total; total != 0 {
+	if total := p.must(agentToken, "GET /api/tasks?q="+secret, "").Total; total != 0 {
 		t.Errorf("the search counts %v private items", total)
 	}
 
@@ -446,7 +438,7 @@ func TestNoAnswerNamesAPrivateItem(t *testing.T) {
 		t.Errorf("the next items are %v, want the visible one", next)
 	}
 
-	owner := p.must(ownerToken, "GET /api/items/"+p.visible, "")
+	owner := p.must(ownerToken, "GET /api/tasks/"+p.visible, "")
 	if len(owner.BlockedBy) != 1 || len(owner.Blocks) != 1 {
 		t.Errorf("the owner sees the links %v and %v", owner.BlockedBy, owner.Blocks)
 	}
@@ -456,8 +448,8 @@ func TestAPrivateItemCannotBlockAVisibleOne(t *testing.T) {
 	p := newPrivate(t)
 	other := p.add(agentToken, p.top, "other")
 
-	p.refused(ownerToken, "PUT /api/items/"+other+"/blockers/"+p.item, "", http.StatusBadRequest)
-	p.must(ownerToken, "PUT /api/items/"+p.item+"/blockers/"+other, "")
+	p.refused(ownerToken, "PUT /api/tasks/"+other+"/blockers/"+p.item, "", http.StatusBadRequest)
+	p.must(ownerToken, "PUT /api/tasks/"+p.item+"/blockers/"+other, "")
 }
 
 // TestACycleDoesNotTellOfAPrivateItem makes a loop through a private item.
@@ -466,19 +458,18 @@ func TestACycleDoesNotTellOfAPrivateItem(t *testing.T) {
 	p := newPrivate(t)
 	first := p.add(agentToken, p.top, "first")
 
-	p.must(ownerToken, "PUT /api/items/"+p.moved+"/blockers/"+first, "")
-	p.must(agentToken, "PUT /api/items/"+first+"/blockers/"+p.visible, "")
+	p.must(ownerToken, "PUT /api/tasks/"+p.moved+"/blockers/"+first, "")
+	p.must(agentToken, "PUT /api/tasks/"+first+"/blockers/"+p.visible, "")
 }
 
 func TestTheOwnerSeesEverything(t *testing.T) {
 	p := newPrivate(t)
 
 	for _, route := range []string{
-		"GET /api/items/" + p.item,
-		"GET /api/items/" + p.child,
-		"GET /api/items?project=" + p.project,
+		"GET /api/tasks/" + p.item,
+		"GET /api/tasks/" + p.child,
+		"GET /api/tasks?project=" + p.project,
 		"GET /api/next?project=" + p.below,
-		"GET /api/milestones?project=" + p.project,
 	} {
 		if w := p.do(ownerToken, route, ""); !bytes.Contains(w.Body.Bytes(), []byte(secret)) {
 			t.Errorf("%s: %d %s", route, w.Code, w.Body)

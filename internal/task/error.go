@@ -17,7 +17,7 @@ type Error struct {
 	Message string `json:"error"`
 	// Hint tells the next step.
 	Hint string `json:"hint,omitempty"`
-	// Status is the current status of the item, after a failed if_status.
+	// Status is the current status of the task, after a failed if_status.
 	Status string `json:"status,omitempty"`
 }
 
@@ -30,13 +30,13 @@ func (e *Error) Error() string {
 	return e.Message + ". " + e.Hint
 }
 
-// NoItem is the answer for an item that does not exist or that the caller
+// NoTask is the answer for a task that does not exist or that the caller
 // must not know about. Both cases have the same text.
-func NoItem(number int64) *Error {
+func NoTask(number int64) *Error {
 	return &Error{
 		Kind:    NotFound,
 		Message: ID(number) + " does not exist",
-		Hint:    "Find the item with: tasks list --all --query TEXT",
+		Hint:    "Find the task with: tasks list --all --query TEXT",
 	}
 }
 
@@ -47,5 +47,26 @@ func NoProject(path string) *Error {
 		Kind:    NotFound,
 		Message: "the project " + quote(path) + " does not exist",
 		Hint:    "List the projects with: tasks projects. Add one with: tasks project add " + path,
+	}
+}
+
+// NoInitiative is the answer for an initiative that does not exist or that the
+// caller must not know about. Both cases have the same text.
+func NoInitiative(number int64) *Error {
+	return &Error{
+		Kind:    NotFound,
+		Message: InitiativeID(number) + " does not exist",
+		Hint:    "List the initiatives with: tasks initiatives --all",
+	}
+}
+
+// NoDocket is the answer for a docket that does not exist.
+func NoDocket(name string) *Error {
+	return &Error{
+		Kind:    NotFound,
+		Message: "the docket " + quote(name) + " does not exist",
+		Hint: "List the dockets with: tasks dockets. Add one with: tasks docket add " + quote(
+			name,
+		),
 	}
 }

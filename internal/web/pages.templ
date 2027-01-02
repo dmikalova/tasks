@@ -42,13 +42,13 @@ templ filter(v HomeView) {
 	</form>
 }
 
-templ section(title string, items []task.Item, empty string) {
+templ section(title string, tasks []task.Task, empty string) {
 	<section class="box">
-		<h2>{ title } <span class="count">{ len(items) }</span></h2>
-		if len(items) == 0 {
+		<h2>{ title } <span class="count">{ len(tasks) }</span></h2>
+		if len(tasks) == 0 {
 			<p class="muted">{ empty }</p>
 		} else {
-			@list(items, true)
+			@list(tasks, true)
 		}
 	</section>
 }
@@ -57,31 +57,31 @@ templ group(g ProjectGroup) {
 	<section class="box">
 		<h2>
 			<a href={ templ.SafeURL(projectURL(g.Project.Path)) }>{ g.Project.Path }</a>
-			<span class="count">P{ g.Project.Priority }</span>
+			<span class="count">{ g.Project.Docket }</span>
 			if g.Project.Visibility == task.Private {
 				<span class="mk-chip">private</span>
 			}
 		</h2>
-		for _, m := range g.Milestones {
+		for _, m := range g.Tiers {
 			<h3>
-				{ m.Heading() }
+				{ m.Name }
 				<span class="count">{ m.Counts() }</span>
 			</h3>
-			@list(m.Items, false)
+			@list(m.Tasks, false)
 		}
 	</section>
 }
 
-templ list(items []task.Item, project bool) {
+templ list(tasks []task.Task, project bool) {
 	<ul class="items">
-		for _, it := range items {
+		for _, it := range tasks {
 			<li class={ templ.KV("subtask", it.Parent != "") }>
-				<a class="item" href={ templ.SafeURL(itemURL(it.ID)) }>
+				<a class="item" href={ templ.SafeURL(taskURL(it.ID)) }>
 					<span class="id">{ it.ID }</span>
 					<span class="title">
 						{ it.Title }
 						if project {
-							<span class="where">{ it.Project }</span>
+							<span class="where">{ taskWhere(it) }</span>
 						}
 						if it.Parent != "" {
 							<span class="where">subtask of { it.Parent }</span>
@@ -94,7 +94,7 @@ templ list(items []task.Item, project bool) {
 						}
 					</span>
 					<span class="marks">
-						<span class="priority" title="Priority">P{ it.Priority }</span>
+						<span class="priority" title="Tier">{ it.EffectiveTier }</span>
 						@status(it.Status)
 					</span>
 				</a>
@@ -107,7 +107,7 @@ templ status(s string) {
 	<span class={ "mk-chip", "status", statusClass(s) }>{ statusLabel(s) }</span>
 }
 
-// Item is the page of one item.
+// Item is the page of one task.
 templ Item(d task.Detail) {
 	@item(d, newProse())
 }
@@ -120,15 +120,25 @@ templ plain(text string) {
 templ item(d task.Detail, p *prose) {
 	@layout.Shell(Site, layout.Page{Title: d.ID + " " + d.Title, NoIndex: true}) {
 		<main>
-			<p class="crumbs"><a href="/">All</a> / <a href={ templ.SafeURL(projectURL(d.Project)) }>{ d.Project }</a></p>
+			<p class="crumbs">
+				<a href="/">All</a> /
+				if d.Project != "" {
+					<a href={ templ.SafeURL(projectURL(d.Project)) }>{ d.Project }</a>
+				} else {
+					<span>{ d.Docket }</span>
+				}
+			</p>
 			<h1><span class="id">{ d.ID }</span> { d.Title }</h1>
 			<p class="facts">
 				@status(d.Status)
-				<span>priority { d.Priority }</span>
-				<span>{ milestoneText(d.Milestone) }</span>
+				<span>tier { d.EffectiveTier }</span>
+				<span>docket { d.Docket }</span>
+				if d.Initiative != nil {
+					<span>initiative { *d.Initiative }</span>
+				}
 				<span>from { d.Source }</span>
 				if d.Parent != "" {
-					<span>subtask of <a href={ templ.SafeURL(itemURL(d.Parent)) }>{ d.Parent }</a></span>
+					<span>subtask of <a href={ templ.SafeURL(taskURL(d.Parent)) }>{ d.Parent }</a></span>
 				}
 				<span>added { day(d.CreatedAt) }</span>
 				if d.StartedAt != nil {
@@ -160,7 +170,7 @@ templ links(title string, items []task.Brief) {
 			<ul class="items">
 				for _, b := range items {
 					<li>
-						<a class="item" href={ templ.SafeURL(itemURL(b.ID)) }>
+						<a class="item" href={ templ.SafeURL(taskURL(b.ID)) }>
 							<span class="id">{ b.ID }</span>
 							<span class="title">{ b.Title } <span class="where">{ b.Project }</span></span>
 							<span class="marks">

@@ -9,21 +9,22 @@ import (
 	"github.com/dmikalova/tasks/internal/task"
 )
 
-// pair is an item with one of its blockers.
+// pair is a task with one of its blockers.
 type pair struct{ item, blocker int64 }
 
-// hiddenBlockers returns the open private blockers of the items that agents
-// see. An agent does not know about them, so it would start the item.
+// hiddenBlockers returns the open blockers that agents do not see, of the tasks
+// that agents see. An agent does not know about them, so it would start the
+// task.
 func (w work) hiddenBlockers(ctx context.Context) (map[pair]bool, error) {
-	private, visible := w.tree.byVisibility()
+	_, visible := w.tree.byVisibility()
 
 	rows, err := w.Query(ctx, `
 		SELECT b.item, b.blocker
 		FROM tasks.item_blockers b
-		JOIN tasks.items i ON i.number = b.item AND i.project_id = ANY($1::bigint[])
-		JOIN tasks.items x ON x.number = b.blocker AND x.project_id = ANY($2::bigint[])
-		WHERE x.closed_at IS NULL
-		ORDER BY b.item, b.blocker`, visible, private)
+		JOIN tasks.items i ON i.number = b.item AND `+agentSees("i")+`
+		JOIN tasks.items x ON x.number = b.blocker AND NOT `+agentSees("x")+`
+		WHERE x.closed_at IS NULL AND i.owner = $2 AND x.owner = $2
+		ORDER BY b.item, b.blocker`, visible, w.viewer.Account)
 	if err != nil {
 		return nil, fmt.Errorf("read the private blockers: %w", err)
 	}
@@ -86,4 +87,12 @@ func hiddenError(p pair) error {
 		Message: blocker + " blocks " + item + ", and agents would see only " + item,
 		Hint:    "Unblock it first: tasks unblock " + item + " --by " + blocker,
 	}
+}
+
+// agentSees is the condition that an agent sees a task, in SQL over the
+// visible projects $1: in one of them, or without a project and written by
+// an agent.
+func agentSees(alias string) string {
+	return "(" + alias + ".project_id = ANY($1::bigint[]) OR (" + alias +
+		".project_id IS NULL AND " + alias + ".source = 'agent'))"
 }

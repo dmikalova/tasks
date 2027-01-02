@@ -26,12 +26,12 @@ func TestPages(t *testing.T) {
 	s := newSite(t)
 	c := user(t)
 	id := s.add(ownerToken, s.top, "an <item>")
-	s.must(ownerToken, "PATCH /api/items/"+id,
+	s.must(ownerToken, "PATCH /api/tasks/"+id,
 		`{"status":"waiting","body":"**bold** <script>alert(1)</script> [x](javascript:alert(1))"}`)
-	s.must(agentToken, "POST /api/items/"+id+"/notes", `{"body":"a _note_","kind":"result"}`)
-	s.must(agentToken, "POST /api/items/"+id+"/refs",
+	s.must(agentToken, "POST /api/tasks/"+id+"/notes", `{"body":"a _note_","kind":"result"}`)
+	s.must(agentToken, "POST /api/tasks/"+id+"/refs",
 		`{"kind":"pr","repo":"den","ref":"12","url":"https://example.com/12"}`)
-	s.must(agentToken, "PUT /api/items/"+id+"/costs",
+	s.must(agentToken, "PUT /api/tasks/"+id+"/costs",
 		`{"thread":"t","provider":"anthropic","model":"opus","input_tokens":1500,"usd":1.5}`)
 
 	has := func(path string, code int, texts ...string) string {
@@ -51,7 +51,7 @@ func TestPages(t *testing.T) {
 		return body
 	}
 
-	has("/?project="+s.top, 200, "Waiting on you", "an &lt;item&gt;", "Milestone 1", "/items/"+id)
+	has("/?project="+s.top, 200, "Waiting on you", "an &lt;item&gt;", "Reserve", "/items/"+id)
 	has("/?project=none-such", 404, "does not exist")
 	has("/none", 404)
 	has("/items/T-999999999", 404)

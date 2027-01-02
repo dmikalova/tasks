@@ -30,19 +30,16 @@ type Store interface {
 		path string,
 		p task.ProjectPatch,
 	) (task.Project, error)
-	Milestones(ctx context.Context, v task.Viewer, project string) ([]task.Milestone, error)
-	OwnMilestones(ctx context.Context, v task.Viewer) (map[string][]task.Milestone, error)
-	NameMilestone(ctx context.Context, v task.Viewer, m task.MilestoneText) (task.Milestone, error)
-	Items(ctx context.Context, v task.Viewer, f task.Filter) (task.ItemList, error)
-	Next(ctx context.Context, v task.Viewer, project string, limit int) (task.Next, error)
-	Item(ctx context.Context, v task.Viewer, number int64) (task.Detail, error)
-	AddItem(ctx context.Context, v task.Viewer, i task.NewItem) (task.Item, error)
-	EditItem(ctx context.Context, v task.Viewer, number int64, p task.ItemPatch) (task.Item, error)
+	Tasks(ctx context.Context, v task.Viewer, f task.Filter) (task.List, error)
+	Next(ctx context.Context, v task.Viewer, project, docket string, limit int) (task.Next, error)
+	Task(ctx context.Context, v task.Viewer, number int64) (task.Detail, error)
+	AddTask(ctx context.Context, v task.Viewer, i task.NewTask) (task.Task, error)
+	EditTask(ctx context.Context, v task.Viewer, number int64, p task.Patch) (task.Task, error)
 	AddNote(ctx context.Context, v task.Viewer, number int64, n task.NewNote) (task.Note, error)
 	AddRef(ctx context.Context, v task.Viewer, number int64, r task.NewRef) (task.Ref, bool, error)
 	PutCost(ctx context.Context, v task.Viewer, number int64, c task.Cost) (task.Costs, error)
-	Block(ctx context.Context, v task.Viewer, number, blocker int64) (task.Item, error)
-	Unblock(ctx context.Context, v task.Viewer, number, blocker int64) (task.Item, error)
+	Block(ctx context.Context, v task.Viewer, number, blocker int64) (task.Task, error)
+	Unblock(ctx context.Context, v task.Viewer, number, blocker int64) (task.Task, error)
 	Export(ctx context.Context, account string) (map[string][]json.RawMessage, error)
 	DeleteAccount(ctx context.Context, account string) error
 }

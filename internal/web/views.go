@@ -17,72 +17,46 @@ type HomeView struct {
 	// Project is the path of the filter, or "" for every project.
 	Project  string
 	Projects []task.Project
-	Waiting  []task.Item
-	Active   []task.Item
+	Waiting  []task.Task
+	Active   []task.Task
 	Groups   []ProjectGroup
 }
 
-// ProjectGroup is one project with its open items by milestone.
+// ProjectGroup is one project with its open tasks by tier.
 type ProjectGroup struct {
-	Project    task.Project
-	Milestones []MilestoneGroup
+	Project task.Project
+	Tiers   []TierGroup
 }
 
-// MilestoneGroup is the open items of one milestone, or of the backlog.
-type MilestoneGroup struct {
-	// Number is 0 for the backlog.
-	Number int
-	Title  string
-	Done   int
-	Items  []task.Item
+// TierGroup is the open tasks of one tier.
+type TierGroup struct {
+	Name  string
+	Tasks []task.Task
 }
 
-// Heading names the milestone.
-func (m MilestoneGroup) Heading() string {
-	switch {
-	case m.Number == 0:
-		return "Backlog"
-	case m.Title == "":
-		return "Milestone " + strconv.Itoa(m.Number)
-	default:
-		return "Milestone " + strconv.Itoa(m.Number) + ": " + m.Title
-	}
-}
+// Counts tells how many tasks are open.
+func (g TierGroup) Counts() string { return strconv.Itoa(len(g.Tasks)) + " open" }
 
-// Counts tells how many items are open and done.
-func (m MilestoneGroup) Counts() string {
-	text := strconv.Itoa(len(m.Items)) + " open"
-	if m.Done > 0 {
-		text += ", " + strconv.Itoa(m.Done) + " done"
-	}
-
-	return text
-}
-
-// Group puts the open items below their project and milestone. The projects
-// are in the order of their priority. titles gives the milestones of each
-// project by path.
-func Group(
-	projects []task.Project,
-	items []task.Item,
-	titles map[string][]task.Milestone,
-) []ProjectGroup {
-	byProject := map[string][]task.Item{}
-	for _, it := range items {
-		byProject[it.Project] = append(byProject[it.Project], it)
+// Group puts the open tasks below their project and tier. The projects are in
+// the order of their docket, then their path. The tasks come in the order of
+// the docket, so the tasks of one tier are next to each other.
+func Group(projects []task.Project, tasks []task.Task) []ProjectGroup {
+	byProject := map[string][]task.Task{}
+	for _, t := range tasks {
+		byProject[t.Project] = append(byProject[t.Project], t)
 	}
 
 	var out []ProjectGroup
 
 	for _, p := range projects {
 		if own := byProject[p.Path]; len(own) > 0 {
-			out = append(out, ProjectGroup{p, byMilestone(own, titles[p.Path])})
+			out = append(out, ProjectGroup{p, byTier(own)})
 		}
 	}
 
 	slices.SortStableFunc(out, func(a, b ProjectGroup) int {
 		return cmp.Or(
-			cmp.Compare(a.Project.Priority, b.Project.Priority),
+			cmp.Compare(a.Project.Docket, b.Project.Docket),
 			cmp.Compare(a.Project.Path, b.Project.Path),
 		)
 	})
@@ -90,30 +64,17 @@ func Group(
 	return out
 }
 
-// byMilestone groups items that are in the order of their milestone.
-func byMilestone(items []task.Item, titles []task.Milestone) []MilestoneGroup {
-	var out []MilestoneGroup
+// byTier groups tasks that are in the order of their tier.
+func byTier(tasks []task.Task) []TierGroup {
+	var out []TierGroup
 
-	for _, it := range items {
-		number := 0
-		if it.Milestone != nil {
-			number = *it.Milestone
-		}
-
-		if len(out) == 0 || out[len(out)-1].Number != number {
-			g := MilestoneGroup{Number: number}
-
-			for _, m := range titles {
-				if m.Number == number {
-					g.Title, g.Done = m.Title, m.Done
-				}
-			}
-
-			out = append(out, g)
+	for _, t := range tasks {
+		if len(out) == 0 || out[len(out)-1].Name != t.EffectiveTier {
+			out = append(out, TierGroup{Name: t.EffectiveTier})
 		}
 
 		last := &out[len(out)-1]
-		last.Items = append(last.Items, it)
+		last.Tasks = append(last.Tasks, t)
 	}
 
 	return out
@@ -128,23 +89,14 @@ func statusClass(status string) string {
 
 func projectURL(path string) string { return "/?project=" + url.QueryEscape(path) }
 
-func itemURL(id string) string { return "/items/" + id }
+func taskURL(id string) string { return "/items/" + id }
 
 func day(t time.Time) string { return t.UTC().Format("2006-01-02") }
 
 func stamp(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") + " UTC" }
 
-// milestoneText names the milestone of an item.
-func milestoneText(m *int) string {
-	if m == nil {
-		return "backlog"
-	}
-
-	return "milestone " + strconv.Itoa(*m)
-}
-
 // subtaskText tells how many subtasks are closed.
-func subtaskText(it task.Item) string {
+func subtaskText(it task.Task) string {
 	return fmt.Sprintf(
 		"%d of %d subtasks closed",
 		it.ClosedSubtasks,
@@ -186,4 +138,13 @@ func authorLabel(author string) string {
 	}
 
 	return "Agent"
+}
+
+// taskWhere names the place of a task: its project, or its docket.
+func taskWhere(t task.Task) string {
+	if t.Project == "" {
+		return t.Docket
+	}
+
+	return t.Project
 }

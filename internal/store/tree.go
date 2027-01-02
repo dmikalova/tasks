@@ -19,7 +19,8 @@ type node struct {
 	slug     string
 	name     string
 	desc     string
-	priority int
+	docketID *int64
+	order    string
 	// visibility is the value of the project itself.
 	visibility string
 	archivedAt bool
@@ -33,7 +34,7 @@ type node struct {
 }
 
 // project returns the node in the form of the API.
-func (n *node) project() task.Project {
+func (t *tree) project(n *node) task.Project {
 	v := task.Agents
 	if n.private {
 		v = task.Private
@@ -43,7 +44,8 @@ func (n *node) project() task.Project {
 		Path:        n.path,
 		Name:        n.name,
 		Description: n.desc,
-		Priority:    n.priority,
+		Docket:      t.docketName(n.docketID),
+		Order:       n.order,
 		Visibility:  v,
 		Archived:    n.archived,
 	}
@@ -53,11 +55,14 @@ func (n *node) project() task.Project {
 type tree struct {
 	byPath map[string]*node
 	byID   map[int64]*node
+	// dockets are all the dockets of the account, in the order of their IDs.
+	dockets []*docket
 }
 
 func loadTree(ctx context.Context, tx pgx.Tx, v task.Viewer) (*tree, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT id, parent_id, slug, name, description, priority, visibility, archived_at IS NOT NULL
+		SELECT id, parent_id, slug, name, description, docket_id, task_order, visibility,
+		       archived_at IS NOT NULL
 		FROM tasks.projects WHERE owner = $1`, v.Account)
 	if err != nil {
 		return nil, fmt.Errorf("read the projects: %w", err)
@@ -72,7 +77,8 @@ func loadTree(ctx context.Context, tx pgx.Tx, v task.Viewer) (*tree, error) {
 			&n.slug,
 			&n.name,
 			&n.desc,
-			&n.priority,
+			&n.docketID,
+			&n.order,
 			&n.visibility,
 			&n.archivedAt,
 		)
@@ -83,7 +89,13 @@ func loadTree(ctx context.Context, tx pgx.Tx, v task.Viewer) (*tree, error) {
 		return nil, fmt.Errorf("read the projects: %w", err)
 	}
 
-	return newTree(nodes, v), nil
+	t := newTree(nodes, v)
+
+	if err := t.loadDockets(ctx, tx, v); err != nil {
+		return nil, err
+	}
+
+	return t, nil
 }
 
 func newTree(nodes []*node, v task.Viewer) *tree {
@@ -239,4 +251,81 @@ func split(path string) (string, string) {
 	}
 
 	return path[:i], path[i+1:]
+}
+
+// docket is a docket of the account.
+type docket struct {
+	id    int64
+	name  string
+	tiers int
+}
+
+func (t *tree) loadDockets(ctx context.Context, tx pgx.Tx, v task.Viewer) error {
+	rows, err := tx.Query(ctx, `
+		SELECT id, name, tiers FROM tasks.dockets WHERE owner = $1 ORDER BY id`, v.Account)
+	if err != nil {
+		return fmt.Errorf("read the dockets: %w", err)
+	}
+
+	t.dockets, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*docket, error) {
+		var d docket
+
+		err := row.Scan(&d.id, &d.name, &d.tiers)
+
+		return &d, err
+	})
+	if err != nil {
+		return fmt.Errorf("read the dockets: %w", err)
+	}
+
+	return nil
+}
+
+// docketByID returns the docket with the ID, or nil.
+func (t *tree) docketByID(id int64) *docket {
+	for _, d := range t.dockets {
+		if d.id == id {
+			return d
+		}
+	}
+
+	return nil
+}
+
+// docketName returns the name of the docket, or "" for none.
+func (t *tree) docketName(id *int64) string {
+	if id == nil {
+		return ""
+	}
+
+	if d := t.docketByID(*id); d != nil {
+		return d.name
+	}
+
+	return ""
+}
+
+// docketNamed returns the docket with the name, or the error for a name that
+// no docket has.
+func (t *tree) docketNamed(name string) (*docket, error) {
+	for _, d := range t.dockets {
+		if d.name == name {
+			return d, nil
+		}
+	}
+
+	return nil, task.NoDocket(name)
+}
+
+// defaultDocket is Code, or the first docket if the user renamed it.
+func (t *tree) defaultDocket() (*docket, error) {
+	if d, err := t.docketNamed("Code"); err == nil {
+		return d, nil
+	}
+
+	if len(t.dockets) > 0 {
+		return t.dockets[0], nil
+	}
+
+	return nil, task.NoDocket("Code")
 }

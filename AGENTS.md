@@ -36,20 +36,22 @@ generated file.
 - **Use a new browser feature as an enhancement.** A Baseline Newly available
   feature is allowed if the page still works without it. Do not add a
   polyfill. Do not use a feature that only one browser engine has.
-- **A private item does not exist for an agent.** `internal/store` drops the
+- **A private task does not exist for an agent.** `internal/store` drops the
   private projects from the tree, and each query names the visible projects.
-  Give each new query that reads items `w.tree.ids()` or a scope of the tree.
-  Add each new route to `TestAPrivateItemDoesNotExist` or
-  `TestNoAnswerNamesAPrivateItem`.
+  Give each new query that reads tasks `w.seen(alias, ids, account)`. A task
+  without a project is visible to an agent only if its source is `agent`: the
+  words of the user stay private. An initiative is visible to an agent only if
+  its focus project is (`w.seenInitiative`). Add each new route to
+  `TestAPrivateItemDoesNotExist` or `TestNoAnswerNamesAPrivateItem`.
 - **Three answers can still show that something exists.** A path that a private
   project has is "not available" to an agent. An agent cannot move or archive
   a project with a private project below it. The item numbers have gaps.
 - **A private item cannot block an item that agents see.** The agent would
   not see why the item waits. Set the item to `waiting`. Run each edit that
   can hide an open blocker in `keepBlockers`.
-- **A subtask is where its parent is.** `Store.EditItem` keeps the project and
-  the milestone equal, so an agent sees both or neither. Do not write
-  `project_id`, `milestone` or `parent` another way.
+- **A subtask is where its top task is, at any depth.** `Store.EditTask` keeps the
+  project and the docket of all the tasks below equal, so an agent sees all or
+  none. Do not write `project_id`, `docket_id` or `parent` another way.
 - **The words of the user stay.** The agent token cannot change the title or
   the body of an item with the source `user`.
 - **Notes are append only.** Do not add a route that changes or removes one.

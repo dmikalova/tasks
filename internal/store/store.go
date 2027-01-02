@@ -1,8 +1,9 @@
-// Package store keeps the projects and the items in Postgres.
+// Package store keeps the dockets, the projects, the initiatives and the tasks
+// in Postgres.
 //
 // Every method takes the viewer. The store reads the project tree first, and
 // drops the projects that the viewer must not see. Each query then names the
-// visible projects, so a private item cannot reach an agent (ADR 0002).
+// visible projects, so a private task cannot reach an agent (ADR 0002).
 package store
 
 import (
@@ -82,6 +83,10 @@ func (s *Store) write(ctx context.Context, v task.Viewer, f func(work) error) er
 			return fmt.Errorf("take the write lock: %w", err)
 		}
 
+		if err := ensureDockets(ctx, tx, v.Account); err != nil {
+			return err
+		}
+
 		return withTree(ctx, tx, v, f)
 	})
 }
@@ -93,4 +98,25 @@ func withTree(ctx context.Context, tx pgx.Tx, v task.Viewer, f func(work) error)
 	}
 
 	return f(work{Tx: tx, viewer: v, tree: t})
+}
+
+// defaultDockets are the dockets that each account starts with.
+var defaultDockets = []string{"Code", "Life", "Work"}
+
+// ensureDockets gives an account without a docket the default ones. An
+// account that renamed a default docket keeps its names. It is the same when
+// the account has dockets already.
+func ensureDockets(ctx context.Context, tx pgx.Tx, account string) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO tasks.dockets (owner, name, tiers)
+		SELECT $1::text, d.name, $3::smallint
+		FROM unnest($2::text[]) WITH ORDINALITY AS d(name, position)
+		WHERE NOT EXISTS (SELECT FROM tasks.dockets WHERE owner = $1::text)
+		ORDER BY d.position
+		ON CONFLICT (owner, name) DO NOTHING`, account, defaultDockets, task.DefaultTiers)
+	if err != nil {
+		return fmt.Errorf("add the dockets: %w", err)
+	}
+
+	return nil
 }

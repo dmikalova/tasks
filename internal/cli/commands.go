@@ -19,7 +19,7 @@ func init() {
 	commands = []*command{
 		nextCommand, listCommand, showCommand, addCommand, editCommand, statusCommand, noteCommand,
 		blockCommand, unblockCommand, refCommand, costCommand, projectsCommand, projectAddCommand,
-		projectEditCommand, milestoneCommand,
+		projectEditCommand,
 	}
 }
 
@@ -29,7 +29,8 @@ var nextCommand = &command{
 	summary: "Show what waits for the user, what is in work, and what to do next",
 	example: "tasks next keyforge --limit 5",
 	setup: func(f *flags) func(*run, []string) error {
-		limit := f.Int("limit", 10, "show at most `N` next items")
+		docket := f.String("docket", "", "only the docket `NAME`")
+		limit := f.Int("limit", 10, "show at most `N` next tasks")
 
 		return func(r *run, args []string) error {
 			if err := arguments(args, 0, 1); err != nil {
@@ -41,6 +42,10 @@ var nextCommand = &command{
 				q.Set("project", args[0])
 			}
 
+			if *docket != "" {
+				q.Set("docket", *docket)
+			}
+
 			return call(r, http.MethodGet, "/api/next", q, nil, showNext)
 		}
 	},
@@ -49,20 +54,21 @@ var nextCommand = &command{
 var listCommand = &command{
 	name:    "list",
 	args:    "[PROJECT]",
-	summary: "List the open items",
-	example: "tasks list keyforge -m 1 --status ready,active",
+	summary: "List the open tasks",
+	example: "tasks list keyforge --tier A --status ready,active",
 	setup: func(f *flags) func(*run, []string) error {
-		project := f.String("project", "", "only the items at and below project `PATH`")
+		project := f.String("project", "", "only the tasks at and below project `PATH`")
 		f.short("p", "project")
 
-		milestone := f.String("milestone", "", "only milestone `N`, or none for the backlog")
-		f.short("m", "milestone")
+		docket := f.String("docket", "", "only the docket `NAME`")
+		tier := f.String("tier", "", "only the tier `T`, such as A or reserve")
+		initiative := f.String("initiative", "", "only the tasks of initiative `I-N`")
 
 		status := f.String("status", "", "only these statuses, such as `ready,active`")
-		all := f.Bool("all", false, "also the done and dropped items")
-		query := f.String("query", "", "only the items with `TEXT` in the title or the body")
-		limit := f.Int("limit", 200, "show at most `N` items")
-		offset := f.Int("offset", 0, "skip the first `N` items")
+		all := f.Bool("all", false, "also the done and dropped tasks")
+		query := f.String("query", "", "only the tasks with `TEXT` in the title or the body")
+		limit := f.Int("limit", 200, "show at most `N` tasks")
+		offset := f.Int("offset", 0, "skip the first `N` tasks")
 
 		return func(r *run, args []string) error {
 			if err := arguments(args, 0, 1); err != nil {
@@ -79,7 +85,8 @@ var listCommand = &command{
 			}
 
 			for name, value := range map[string]string{
-				"project": *project, "milestone": *milestone, "status": *status, "q": *query,
+				"project": *project, "docket": *docket, "tier": *tier, "initiative": *initiative,
+				"status": *status, "q": *query,
 			} {
 				if value != "" {
 					q.Set(name, value)
@@ -90,15 +97,15 @@ var listCommand = &command{
 				q.Set("open", "true")
 			}
 
-			return call(r, http.MethodGet, "/api/items", q, nil, showList)
+			return call(r, http.MethodGet, "/api/tasks", q, nil, showList)
 		}
 	},
 }
 
 var showCommand = &command{
 	name:    "show",
-	args:    "ITEM",
-	summary: "Show an item with its subtasks, notes, refs, blockers and costs",
+	args:    "TASK",
+	summary: "Show a task with its subtasks, notes, refs, blockers and costs",
 	example: "tasks show T-12",
 	setup: func(*flags) func(*run, []string) error {
 		return func(r *run, args []string) error {
@@ -106,7 +113,7 @@ var showCommand = &command{
 				return err
 			}
 
-			path, err := itemPath(args[0])
+			path, err := taskPath(args[0])
 			if err != nil {
 				return err
 			}
@@ -156,48 +163,33 @@ func (b *body) read(r *run) (task.Opt[string], error) {
 	return task.Some(text), err
 }
 
-// parseMilestone reads a milestone flag. "none" is the backlog.
-func parseMilestone(s string) (task.Opt[int], error) {
-	if s == "none" {
-		return task.Null[int](), nil
-	}
-
-	n, err := strconv.Atoi(s)
-	if err != nil {
-		return task.Opt[int]{}, usagef("the milestone %q is not a number or none", s)
-	}
-
-	return task.Some(n), nil
-}
-
 var addCommand = &command{
 	name:    "add",
-	args:    "TITLE (-p PROJECT | --parent ITEM)",
-	summary: "Add an item",
-	example: `tasks add "Retry a failed download" -p keyforge/amasser -m 2 --status ready --body -`,
+	args:    "TITLE (-p PROJECT | --docket DOCKET | --parent TASK)",
+	summary: "Add a task",
+	example: `tasks add "Retry a failed download" -p keyforge/amasser --tier B --status ready --body -`,
 	setup: func(f *flags) func(*run, []string) error {
 		var (
-			req  task.NewItem
+			req  task.NewTask
 			text body
 		)
 
 		f.StringVar(&req.Project, "project", "", "the `PATH` of the project")
 		f.short("p", "project")
 
-		milestone := f.String("milestone", "none", "the milestone `N`, or none for the backlog")
-		f.short("m", "milestone")
-
 		f.StringVar(&req.Status, "status", "", "the `STATUS`. The default is idea")
-		f.IntVar(
-			&req.Priority,
-			"priority",
-			0,
-			"the priority `N`, 1 (highest) to 4. The default is 3",
+		f.StringVar(
+			&req.Docket,
+			"docket",
+			"",
+			"the `NAME` of the docket, for a task without a project",
 		)
+		f.StringVar(&req.Tier, "tier", "", "the tier `T`: A to Y or reserve")
+		f.StringVar(&req.Initiative, "initiative", "", "the initiative `I-N`")
 		f.StringVar(&req.Source, "source", "",
 			"the `SOURCE` that asked for it: user or agent. The default is the owner of the token")
 		f.StringVar(&req.Parent, "parent", "",
-			"make it a subtask of `ITEM`, in the project and the milestone of that item")
+			"make it a subtask of `TASK`, in the place of its top task")
 		text.flags(f)
 
 		return func(r *run, args []string) error {
@@ -207,13 +199,8 @@ var addCommand = &command{
 
 			req.Title = args[0]
 
-			m, err := parseMilestone(*milestone)
-			if err != nil {
-				return err
-			}
-
-			if !m.Null {
-				req.Milestone = &m.Value
+			if _, ok := task.ParseTier(req.Tier); req.Tier != "" && !ok {
+				return usagef("the tier %q is not a letter from A to Y or reserve", req.Tier)
 			}
 
 			body, err := text.read(r)
@@ -223,35 +210,54 @@ var addCommand = &command{
 
 			req.Body = body.Value
 
-			return call(r, http.MethodPost, "/api/items", nil, req, showItem)
+			return call(r, http.MethodPost, "/api/tasks", nil, req, showTask)
 		}
 	},
 }
 
 var editCommand = &command{
 	name:    "edit",
-	args:    "ITEM",
-	summary: "Change the title, the text, the place, the priority or the parent of an item",
-	example: "tasks edit T-12 --milestone 1 --priority 2",
+	args:    "TASK",
+	summary: "Change the title, the text, the place, the tier, the order or the parent of a task",
+	example: "tasks edit T-12 --tier A --before T-9",
 	setup: func(f *flags) func(*run, []string) error {
 		var (
-			req  task.ItemPatch
+			req  task.Patch
 			text body
 		)
 
 		setString(f, &req.Title, "title", "the new `TITLE`")
-		setString(f, &req.Project, "project", "move the item to the project `PATH`")
+		setString(
+			f,
+			&req.Project,
+			"project",
+			"move the task to the project `PATH`, or none for a task without a project",
+		)
 		f.short("p", "project")
-		f.Func("milestone", "the milestone `N`, or none for the backlog", func(s string) error {
-			var err error
+		setString(f, &req.Docket, "docket", "move the task without a project to the docket `NAME`")
+		f.Func("tier", "the tier `T`: A to Y, reserve, or none to inherit", func(s string) error {
+			req.Tier = task.Some(s)
+			if task.IsNoTier(s) {
+				req.Tier = task.Null[string]()
+			}
 
-			req.Milestone, err = parseMilestone(s)
+			if _, ok := task.ParseTier(s); !ok && !task.IsNoTier(s) {
+				return errors.New("the tier is not a letter from A to Y, reserve or none")
+			}
 
-			return err
+			return nil
 		})
-		f.short("m", "milestone")
-		setInt(f, &req.Priority, "priority", "the priority `N`, 1 (highest) to 4")
-		f.Func("parent", "make it a subtask of `ITEM`, or none for an item of its own",
+		f.Func("initiative", "the initiative `I-N`, or none", func(s string) error {
+			req.Initiative = task.Some(s)
+			if s == "none" {
+				req.Initiative = task.Null[string]()
+			}
+
+			return nil
+		})
+		setString(f, &req.Before, "before", "put it just before the task or initiative `ID`")
+		setString(f, &req.After, "after", "put it just after the task or initiative `ID`")
+		f.Func("parent", "make it a subtask of `TASK`, or none for a task of its own",
 			func(s string) error {
 				req.Parent = task.Some(s)
 				if s == "none" {
@@ -278,7 +284,7 @@ var editCommand = &command{
 				return err
 			}
 
-			if req == (task.ItemPatch{}) {
+			if req == (task.Patch{}) {
 				return usagef("there is nothing to change")
 			}
 
@@ -287,13 +293,13 @@ var editCommand = &command{
 	},
 }
 
-func editItem(r *run, id string, req task.ItemPatch) error {
-	path, err := itemPath(id)
+func editItem(r *run, id string, req task.Patch) error {
+	path, err := taskPath(id)
 	if err != nil {
 		return err
 	}
 
-	return call(r, http.MethodPatch, path, nil, req, showItem)
+	return call(r, http.MethodPatch, path, nil, req, showTask)
 }
 
 func setString(f *flags, o *task.Opt[string], name, usage string) {
@@ -304,19 +310,10 @@ func setString(f *flags, o *task.Opt[string], name, usage string) {
 	})
 }
 
-func setInt(f *flags, o *task.Opt[int], name, usage string) {
-	f.Func(name, usage, func(s string) error {
-		n, err := strconv.Atoi(s)
-		*o = task.Some(n)
-
-		return err
-	})
-}
-
 var statusCommand = &command{
 	name:    "status",
-	args:    "ITEM STATUS",
-	summary: "Change the status of an item, or claim it with --if",
+	args:    "TASK STATUS",
+	summary: "Change the status of a task, or claim it with --if",
 	example: "tasks status T-12 active --if ready",
 	setup: func(f *flags) func(*run, []string) error {
 		var was task.Opt[string]
@@ -337,15 +334,15 @@ var statusCommand = &command{
 				return err
 			}
 
-			return editItem(r, args[0], task.ItemPatch{Status: task.Some(args[1]), IfStatus: was})
+			return editItem(r, args[0], task.Patch{Status: task.Some(args[1]), IfStatus: was})
 		}
 	},
 }
 
 var noteCommand = &command{
 	name:    "note",
-	args:    "ITEM TEXT|-",
-	summary: "Add a note to an item. Nobody can change a note later",
+	args:    "TASK TEXT|-",
+	summary: "Add a note to a task. Nobody can change a note later",
 	example: `tasks note T-12 "The API returns 429 after 100 requests." --kind result`,
 	setup: func(f *flags) func(*run, []string) error {
 		kind := f.String("kind", task.NoteKind, "the `KIND`: "+strings.Join(task.NoteKinds, ", "))
@@ -355,7 +352,7 @@ var noteCommand = &command{
 				return err
 			}
 
-			path, err := itemPath(args[0])
+			path, err := taskPath(args[0])
 			if err != nil {
 				return err
 			}
@@ -374,30 +371,30 @@ var noteCommand = &command{
 
 var blockCommand = &command{
 	name:    "block",
-	args:    "ITEM --by ITEM",
-	summary: "Make another item block an item",
+	args:    "TASK --by TASK",
+	summary: "Make another task block a task",
 	example: "tasks block T-12 --by T-9",
 	setup:   blockers(http.MethodPut),
 }
 
 var unblockCommand = &command{
 	name:    "unblock",
-	args:    "ITEM --by ITEM",
-	summary: "Remove a blocker of an item",
+	args:    "TASK --by TASK",
+	summary: "Remove a blocker of a task",
 	example: "tasks unblock T-12 --by T-9",
 	setup:   blockers(http.MethodDelete),
 }
 
 func blockers(method string) func(*flags) func(*run, []string) error {
 	return func(f *flags) func(*run, []string) error {
-		by := f.String("by", "", "the `ITEM` that must be done first")
+		by := f.String("by", "", "the `TASK` that must be done first")
 
 		return func(r *run, args []string) error {
 			if err := arguments(args, 1, 1); err != nil {
 				return err
 			}
 
-			path, err := itemPath(args[0])
+			path, err := taskPath(args[0])
 			if err != nil {
 				return err
 			}
@@ -407,15 +404,15 @@ func blockers(method string) func(*flags) func(*run, []string) error {
 				return usagef("give the blocker with --by, such as --by T-9")
 			}
 
-			return call(r, method, path+"/blockers/"+task.ID(n), nil, nil, showItem)
+			return call(r, method, path+"/blockers/"+task.ID(n), nil, nil, showTask)
 		}
 	}
 }
 
 var refCommand = &command{
 	name:    "ref",
-	args:    "ITEM --kind KIND --ref REF",
-	summary: "Link an item to a commit, a pull request, a deploy, a thread or a page",
+	args:    "TASK --kind KIND --ref REF",
+	summary: "Link a task to a commit, a pull request, a deploy, a thread or a page",
 	example: "tasks ref T-12 --kind commit --repo den --ref abc1234",
 	setup: func(f *flags) func(*run, []string) error {
 		var req task.NewRef
@@ -430,7 +427,7 @@ var refCommand = &command{
 				return err
 			}
 
-			path, err := itemPath(args[0])
+			path, err := taskPath(args[0])
 			if err != nil {
 				return err
 			}
@@ -442,8 +439,8 @@ var refCommand = &command{
 
 var costCommand = &command{
 	name:    "cost",
-	args:    "ITEM --thread ID --provider NAME --model NAME",
-	summary: "Set the total cost of a thread on an item. A new total replaces the old one",
+	args:    "TASK --thread ID --provider NAME --model NAME",
+	summary: "Set the total cost of a thread on a task. A new total replaces the old one",
 	example: "tasks cost T-12 --thread 9f3c --provider anthropic --model opus " +
 		"--input 120000 --cached 90000 --output 8000 --usd 1.42",
 	setup: func(f *flags) func(*run, []string) error {
@@ -462,7 +459,7 @@ var costCommand = &command{
 				return err
 			}
 
-			path, err := itemPath(args[0])
+			path, err := taskPath(args[0])
 			if err != nil {
 				return err
 			}
@@ -495,14 +492,24 @@ var projectAddCommand = &command{
 	name:    "project add",
 	args:    "PATH",
 	summary: "Add a project",
-	example: `tasks project add keyforge/amasser --name "Amasser" --priority 2`,
+	example: `tasks project add keyforge/amasser --name "Amasser" --docket Code`,
 	setup: func(f *flags) func(*run, []string) error {
 		var req task.NewProject
 
 		f.StringVar(&req.Name, "name", "", "the `NAME`. The default is the end of the path")
 		f.StringVar(&req.Description, "description", "", "the description `TEXT`")
-		f.IntVar(&req.Priority, "priority", 0,
-			"the priority `N`, 1 (highest) to 4. The default is the one of the project above")
+		f.StringVar(
+			&req.Docket,
+			"docket",
+			"",
+			"the `NAME` of the docket. The default is Code, or the docket of the project above",
+		)
+		f.StringVar(
+			&req.Order,
+			"order",
+			"",
+			"the order of next: ranked or random. The default is ranked",
+		)
 		f.StringVar(
 			&req.Visibility,
 			"visibility",
@@ -526,14 +533,15 @@ var projectEditCommand = &command{
 	name:    "project edit",
 	args:    "PATH",
 	summary: "Change, move or archive a project",
-	example: "tasks project edit keyforge/amasser --priority 1",
+	example: "tasks project edit keyforge/amasser --order random",
 	setup: func(f *flags) func(*run, []string) error {
 		var req task.ProjectPatch
 
 		setString(f, &req.Path, "path", "move or rename the project to `PATH`")
 		setString(f, &req.Name, "name", "the new `NAME`")
 		setString(f, &req.Description, "description", "the new description `TEXT`")
-		setInt(f, &req.Priority, "priority", "the priority `N`, 1 (highest) to 4")
+		setString(f, &req.Docket, "docket", "move a top project to the docket `NAME`")
+		setString(f, &req.Order, "order", "the order of next: `ranked` or random")
 		setString(
 			f,
 			&req.Visibility,
@@ -562,50 +570,6 @@ var projectEditCommand = &command{
 			}
 
 			return call(r, http.MethodPatch, "/api/projects/"+args[0], nil, req, showProject)
-		}
-	},
-}
-
-var milestoneCommand = &command{
-	name:    "milestone",
-	args:    "PROJECT [N]",
-	summary: "List the milestones of a project, or name milestone N",
-	example: `tasks milestone keyforge/amasser 1 --title "Downloads work again"`,
-	setup: func(f *flags) func(*run, []string) error {
-		var req task.MilestoneText
-
-		setString(f, &req.Title, "title", "the `TITLE` of milestone N")
-		setString(f, &req.Description, "description", "the description `TEXT` of milestone N")
-
-		return func(r *run, args []string) error {
-			if err := arguments(args, 1, 2); err != nil {
-				return err
-			}
-
-			named := req.Title.Set || req.Description.Set
-
-			if len(args) == 1 {
-				if named {
-					return usagef("give the number of the milestone after the project")
-				}
-
-				q := url.Values{"project": {args[0]}}
-
-				return call(r, http.MethodGet, "/api/milestones", q, nil, showMilestones)
-			}
-
-			n, err := strconv.Atoi(args[1])
-			if err != nil {
-				return usagef("the milestone %q is not a number", args[1])
-			}
-
-			if !named {
-				return usagef("give the text of milestone %d with --title or --description", n)
-			}
-
-			req.Project, req.Number = args[0], n
-
-			return call(r, http.MethodPut, "/api/milestones", nil, req, showMilestone)
 		}
 	},
 }

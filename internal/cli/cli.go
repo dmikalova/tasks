@@ -386,14 +386,14 @@ func arguments(args []string, least, most int) error {
 	}
 }
 
-// itemPath returns the API path of the item that the argument names.
-func itemPath(arg string) (string, error) {
+// taskPath returns the API path of the task that the argument names.
+func taskPath(arg string) (string, error) {
 	n, ok := task.ParseID(arg)
 	if !ok {
-		return "", usagef("%q is not an item. Give an item such as T-12", arg)
+		return "", usagef("%q is not a task. Give a task such as T-12", arg)
 	}
 
-	return "/api/items/" + task.ID(n), nil
+	return "/api/tasks/" + task.ID(n), nil
 }
 
 // text returns the argument, or the input for "-".

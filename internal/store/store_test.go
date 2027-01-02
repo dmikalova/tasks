@@ -66,18 +66,18 @@ func (f *fixture) project(v task.Viewer, path string) task.Project {
 	return p
 }
 
-func (f *fixture) item(n task.NewItem) task.Item {
+func (f *fixture) add(n task.NewTask) task.Task {
 	f.t.Helper()
 
-	if n.Project == "" {
+	if n.Project == "" && n.Parent == "" && n.Docket == "" {
 		n.Project = f.top
 	}
 
 	if n.Title == "" {
-		n.Title = "an item"
+		n.Title = "a task"
 	}
 
-	it, err := f.AddItem(f.t.Context(), f.agent, n)
+	it, err := f.AddTask(f.t.Context(), f.agent, n)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -85,10 +85,10 @@ func (f *fixture) item(n task.NewItem) task.Item {
 	return it
 }
 
-func (f *fixture) edit(number int64, p task.ItemPatch) task.Item {
+func (f *fixture) edit(number int64, p task.Patch) task.Task {
 	f.t.Helper()
 
-	it, err := f.EditItem(f.t.Context(), f.agent, number, p)
+	it, err := f.EditTask(f.t.Context(), f.agent, number, p)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -137,29 +137,11 @@ func TestVisibilityOfANewProject(t *testing.T) {
 	want(t, err, task.NotFound)
 }
 
-func TestProjectTakesThePriorityAbove(t *testing.T) {
-	f := open(t)
-
-	_, err := f.EditProject(
-		t.Context(),
-		f.agent,
-		f.top,
-		task.ProjectPatch{Priority: task.Some(1)},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if p := f.project(f.agent, f.top+"/below"); p.Priority != 1 {
-		t.Errorf("the priority is %d, want 1", p.Priority)
-	}
-}
-
 func TestMoveProject(t *testing.T) {
 	f := open(t)
 	f.project(f.agent, f.top+"/a")
 	f.project(f.agent, f.top+"/a/b")
-	it := f.item(task.NewItem{Project: f.top + "/a/b"})
+	it := f.add(task.NewTask{Project: f.top + "/a/b"})
 
 	move := func(from, to string) error {
 		_, err := f.EditProject(
@@ -180,20 +162,20 @@ func TestMoveProject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d, err := f.Item(t.Context(), f.agent, it.Number)
+	d, err := f.Task(t.Context(), f.agent, it.Number)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if d.Project != f.top+"/c/b" {
-		t.Errorf("the item is in %s", d.Project)
+		t.Errorf("the task is in %s", d.Project)
 	}
 }
 
 func TestArchive(t *testing.T) {
 	f := open(t)
 	f.project(f.agent, f.top+"/old")
-	f.item(task.NewItem{Project: f.top + "/old"})
+	f.add(task.NewTask{Project: f.top + "/old"})
 
 	archive := func(on bool) {
 		t.Helper()
@@ -208,7 +190,7 @@ func TestArchive(t *testing.T) {
 	open := func(project string) int {
 		t.Helper()
 
-		l, err := f.Items(t.Context(), f.agent, task.Filter{Project: project})
+		l, err := f.Tasks(t.Context(), f.agent, task.Filter{Project: project})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -219,35 +201,35 @@ func TestArchive(t *testing.T) {
 	archive(true)
 
 	if n := open(f.top); n != 0 {
-		t.Errorf("the project above shows %d archived items", n)
+		t.Errorf("the project above shows %d archived tasks", n)
 	}
 
 	if n := open(f.top + "/old"); n != 1 {
-		t.Errorf("the archived project itself shows %d items, want 1", n)
+		t.Errorf("the archived project itself shows %d tasks, want 1", n)
 	}
 
-	_, err := f.AddItem(t.Context(), f.agent, task.NewItem{Project: f.top + "/old", Title: "x"})
+	_, err := f.AddTask(t.Context(), f.agent, task.NewTask{Project: f.top + "/old", Title: "x"})
 	want(t, err, task.Conflict)
 
 	archive(false)
 
 	if n := open(f.top); n != 1 {
-		t.Errorf("the restored project shows %d items, want 1", n)
+		t.Errorf("the restored project shows %d tasks, want 1", n)
 	}
 }
 
 func TestStatusTimes(t *testing.T) {
 	f := open(t)
-	it := f.item(task.NewItem{})
+	it := f.add(task.NewTask{})
 
 	if it.StartedAt != nil || it.ClosedAt != nil || it.Status != task.StatusIdea {
 		t.Fatalf("a new item is %+v", it)
 	}
 
-	set := func(s string) task.Item {
+	set := func(s string) task.Task {
 		t.Helper()
 
-		return f.edit(it.Number, task.ItemPatch{Status: task.Some(s)})
+		return f.edit(it.Number, task.Patch{Status: task.Some(s)})
 	}
 
 	started := set(task.StatusActive).StartedAt
@@ -277,22 +259,21 @@ func TestStatusTimes(t *testing.T) {
 
 func TestPatchKeepsTheOtherFields(t *testing.T) {
 	f := open(t)
-	two := 2
-	it := f.item(task.NewItem{Title: "first", Body: "text", Milestone: &two, Priority: 1})
+	it := f.add(task.NewTask{Title: "first", Body: "text", Tier: "b"})
 
-	got := f.edit(it.Number, task.ItemPatch{Title: task.Some("second")})
-	if got.Title != "second" || got.Body != "text" || *got.Milestone != 2 || got.Priority != 1 {
-		t.Errorf("the item is %+v", got)
+	got := f.edit(it.Number, task.Patch{Title: task.Some("second")})
+	if got.Title != "second" || got.Body != "text" || got.Tier == nil || *got.Tier != "B" {
+		t.Errorf("the task is %+v", got)
 	}
 
-	if got := f.edit(it.Number, task.ItemPatch{Milestone: task.Null[int]()}); got.Milestone != nil {
-		t.Errorf("the milestone is %d, want none", *got.Milestone)
+	if got := f.edit(it.Number, task.Patch{Tier: task.Null[string]()}); got.Tier != nil {
+		t.Errorf("the tier is %s, want none", *got.Tier)
 	}
 }
 
 func TestOneThreadClaims(t *testing.T) {
 	f := open(t)
-	it := f.item(task.NewItem{Status: task.StatusReady})
+	it := f.add(task.NewTask{Status: task.StatusReady})
 
 	var (
 		wg   sync.WaitGroup
@@ -301,7 +282,7 @@ func TestOneThreadClaims(t *testing.T) {
 
 	for i := range errs {
 		wg.Go(func() {
-			_, errs[i] = f.EditItem(t.Context(), f.agent, it.Number, task.ItemPatch{
+			_, errs[i] = f.EditTask(t.Context(), f.agent, it.Number, task.Patch{
 				Status: task.Some(task.StatusActive), IfStatus: task.Some(task.StatusReady),
 			})
 		})
@@ -324,105 +305,16 @@ func TestOneThreadClaims(t *testing.T) {
 	}
 
 	if won != 1 {
-		t.Errorf("%d threads have the item, want 1", won)
+		t.Errorf("%d threads have the task, want 1", won)
 	}
-}
-
-func TestNextOrder(t *testing.T) {
-	f := open(t)
-	ctx := t.Context()
-	one, two := 1, 2
-
-	for path, p := range map[string]int{"/high": 1, "/low": 4} {
-		_, err := f.AddProject(ctx, f.agent, task.NewProject{Path: f.top + path, Priority: p})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	add := func(title, project string, m *int, priority int) task.Item {
-		return f.item(task.NewItem{
-			Title: title, Project: f.top + project, Milestone: m, Priority: priority,
-			Status: task.StatusReady,
-		})
-	}
-
-	add("8 low project", "/low", &one, 1)
-	add("7 backlog", "/high", nil, 1)
-	add("5 milestone 2", "/high", &two, 1)
-	add("3 milestone 1, first number", "/high", &one, 3)
-	add("4 milestone 1, second number", "/high", &one, 3)
-	add("2 milestone 1, priority 2", "/high", &one, 2)
-
-	blocker := add("1 the blocker", "/high", &one, 1)
-	blocked := add("1b blocked", "/high", &one, 1)
-	add("6 milestone 2, idea", "/high", &two, 2)
-
-	if _, err := f.Block(ctx, f.agent, blocked.Number, blocker.Number); err != nil {
-		t.Fatal(err)
-	}
-
-	waiting := add("waits", "/low", nil, 4)
-	f.edit(waiting.Number, task.ItemPatch{Status: task.Some(task.StatusWaiting)})
-
-	active := add("in work", "/low", nil, 4)
-	f.edit(active.Number, task.ItemPatch{Status: task.Some(task.StatusActive)})
-
-	review := add("in review", "/low", nil, 4)
-	f.edit(review.Number, task.ItemPatch{Status: task.Some(task.StatusInReview)})
-
-	next := func(limit int) task.Next {
-		t.Helper()
-
-		n, err := f.Next(ctx, f.agent, f.top, limit)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		return n
-	}
-
-	n := next(100)
-
-	got := titles(n.Next)
-	if len(got) != 8 || !slices.IsSorted(got) || slices.Contains(got, "1b blocked") {
-		t.Errorf("the order is %q", got)
-	}
-
-	if w := titles(n.Waiting); !slices.Equal(w, []string{"waits"}) {
-		t.Errorf("waiting is %q", w)
-	}
-
-	if a := titles(n.Active); !slices.Equal(a, []string{"in work", "in review"}) {
-		t.Errorf("active is %q", a)
-	}
-
-	if got := next(2).Next; len(got) != 2 {
-		t.Errorf("the limit of 2 gives %d items", len(got))
-	}
-
-	f.edit(blocker.Number, task.ItemPatch{Status: task.Some(task.StatusDone)})
-
-	if got := titles(next(1).Next); got[0] != "1b blocked" {
-		t.Errorf("after the blocker is done, the first item is %q", got[0])
-	}
-}
-
-func titles(items []task.Item) []string {
-	out := []string{}
-	for _, it := range items {
-		out = append(out, it.Title)
-	}
-
-	return out
 }
 
 func TestBlockers(t *testing.T) {
 	f := open(t)
 	ctx := t.Context()
-	a, b, c := f.item(task.NewItem{}), f.item(task.NewItem{}), f.item(task.NewItem{})
+	a, b, c := f.add(task.NewTask{}), f.add(task.NewTask{}), f.add(task.NewTask{})
 
-	block := func(item, by task.Item) error {
+	block := func(item, by task.Task) error {
 		_, err := f.Block(ctx, f.agent, item.Number, by.Number)
 
 		return err
@@ -438,9 +330,9 @@ func TestBlockers(t *testing.T) {
 
 	want(t, block(b, a), task.Conflict)
 	want(t, block(c, a), task.Conflict)
-	want(t, block(c, task.Item{Number: 1 << 40}), task.NotFound)
+	want(t, block(c, task.Task{Number: 1 << 40}), task.NotFound)
 
-	d, err := f.Item(ctx, f.agent, b.Number)
+	d, err := f.Task(ctx, f.agent, b.Number)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +353,7 @@ func TestBlockers(t *testing.T) {
 
 func TestConcurrentBlocksMakeNoCycle(t *testing.T) {
 	f := open(t)
-	a, b := f.item(task.NewItem{}), f.item(task.NewItem{})
+	a, b := f.add(task.NewTask{}), f.add(task.NewTask{})
 
 	var (
 		wg   sync.WaitGroup
@@ -477,54 +369,11 @@ func TestConcurrentBlocksMakeNoCycle(t *testing.T) {
 	}
 }
 
-func TestMilestonesRollUp(t *testing.T) {
-	f := open(t)
-	ctx := t.Context()
-	one, two := 1, 2
-
-	f.project(f.agent, f.top+"/a")
-	f.project(f.agent, f.top+"/b")
-	f.item(task.NewItem{Milestone: &one})
-	f.item(task.NewItem{Milestone: &one, Project: f.top + "/a"})
-	f.item(task.NewItem{Milestone: &one, Project: f.top + "/a", Status: task.StatusDone})
-	f.item(task.NewItem{Milestone: &one, Project: f.top + "/a", Status: task.StatusDropped})
-	f.item(task.NewItem{Milestone: &two, Project: f.top + "/b"})
-	f.item(task.NewItem{Project: f.top + "/b"})
-
-	name := func(p task.MilestoneText) task.Milestone {
-		t.Helper()
-
-		m, err := f.NameMilestone(ctx, f.agent, p)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		return m
-	}
-
-	name(task.MilestoneText{Project: f.top, Number: 1, Title: task.Some("First")})
-
-	m := name(task.MilestoneText{Project: f.top, Number: 1, Description: task.Some("More")})
-	if m.Title != "First" || m.Description != "More" || m.Open != 2 || m.Done != 1 {
-		t.Errorf("milestone 1 is %+v", m)
-	}
-
-	ms, err := f.Milestones(ctx, f.agent, f.top)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(ms) != 2 || ms[1].Number != 2 || ms[1].Open != 1 || len(ms[0].Parts) != 2 {
-		t.Errorf("the milestones are %+v", ms)
-	}
-}
-
 func TestList(t *testing.T) {
 	f := open(t)
-	one := 1
-	f.item(task.NewItem{Title: "50% faster", Milestone: &one})
-	f.item(task.NewItem{Title: "500 faster", Body: "with Snake_case", Status: task.StatusReady})
-	f.item(task.NewItem{Title: "closed", Status: task.StatusDone})
+	f.add(task.NewTask{Title: "50% faster", Tier: "a"})
+	f.add(task.NewTask{Title: "500 faster", Body: "with Snake_case", Status: task.StatusReady})
+	f.add(task.NewTask{Title: "closed", Status: task.StatusDone})
 
 	for name, tc := range map[string]struct {
 		filter task.Filter
@@ -532,8 +381,8 @@ func TestList(t *testing.T) {
 	}{
 		"all":              {task.Filter{}, []string{"50% faster", "500 faster", "closed"}},
 		"open":             {task.Filter{Open: true}, []string{"50% faster", "500 faster"}},
-		"milestone":        {task.Filter{Milestone: &one}, []string{"50% faster"}},
-		"backlog":          {task.Filter{Backlog: true, Open: true}, []string{"500 faster"}},
+		"tier":             {task.Filter{Tier: "A"}, []string{"50% faster"}},
+		"reserve":          {task.Filter{Tier: "reserve", Open: true}, []string{"500 faster"}},
 		"status":           {task.Filter{Statuses: []string{"ready", "done"}}, []string{"500 faster", "closed"}},
 		"percent is text":  {task.Filter{Text: "50%"}, []string{"50% faster"}},
 		"underline, body":  {task.Filter{Text: "snake_C"}, []string{"500 faster"}},
@@ -543,25 +392,25 @@ func TestList(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tc.filter.Project = f.top
 
-			l, err := f.Items(t.Context(), f.agent, tc.filter)
+			l, err := f.Tasks(t.Context(), f.agent, tc.filter)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			if got := titles(l.Items); !slices.Equal(got, tc.want) {
+			if got := titles(l.Tasks); !slices.Equal(got, tc.want) {
 				t.Errorf("the list is %q, want %q", got, tc.want)
 			}
 		})
 	}
 
-	_, err := f.Items(t.Context(), f.agent, task.Filter{Statuses: []string{"open"}})
+	_, err := f.Tasks(t.Context(), f.agent, task.Filter{Statuses: []string{"open"}})
 	want(t, err, task.Invalid)
 }
 
 func TestNotesRefsAndCosts(t *testing.T) {
 	f := open(t)
 	ctx := t.Context()
-	it := f.item(task.NewItem{})
+	it := f.add(task.NewTask{})
 
 	text := `quotes ' " \ and $1, and a line` + "\n<b>break</b>"
 	if _, err := f.AddNote(ctx, f.user, it.Number, task.NewNote{Body: text}); err != nil {
@@ -599,7 +448,7 @@ func TestNotesRefsAndCosts(t *testing.T) {
 	cost("two", "opus", 0.2)
 	cost("one", "haiku", 0.01)
 
-	d, err := f.Item(ctx, f.agent, it.Number)
+	d, err := f.Task(ctx, f.agent, it.Number)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -663,7 +512,7 @@ func TestAMoveOutOfAPrivateProjectStaysPrivate(t *testing.T) {
 	}
 
 	for _, path := range []string{f.top + "/a", f.top + "/a/b"} {
-		_, err := f.Next(t.Context(), f.agent, path, 1)
+		_, err := f.Next(t.Context(), f.agent, path, "", 1)
 		want(t, err, task.NotFound)
 	}
 
@@ -685,15 +534,15 @@ func TestAnOpenBlockerStaysVisible(t *testing.T) {
 	f.project(f.agent, f.top+"/a")
 	f.project(f.agent, f.top+"/a/b")
 
-	item := f.item(task.NewItem{})
-	by := f.item(task.NewItem{Project: f.top + "/a/b"})
+	item := f.add(task.NewTask{})
+	by := f.add(task.NewTask{Project: f.top + "/a/b"})
 
 	if _, err := f.Block(ctx, f.agent, item.Number, by.Number); err != nil {
 		t.Fatal(err)
 	}
 
-	edit := func(p task.ItemPatch) error {
-		_, err := f.EditItem(ctx, f.user, by.Number, p)
+	edit := func(p task.Patch) error {
+		_, err := f.EditTask(ctx, f.user, by.Number, p)
 
 		return err
 	}
@@ -704,7 +553,7 @@ func TestAnOpenBlockerStaysVisible(t *testing.T) {
 	}
 
 	hide := map[string]func() error{
-		"move the item":    func() error { return edit(task.ItemPatch{Project: task.Some(home)}) },
+		"move the task":    func() error { return edit(task.Patch{Project: task.Some(home)}) },
 		"move the project": func() error { return project(task.ProjectPatch{Path: task.Some(home + "/a")}) },
 		"hide the project": func() error {
 			return project(task.ProjectPatch{Visibility: task.Some(task.Private)})
@@ -718,14 +567,14 @@ func TestAnOpenBlockerStaysVisible(t *testing.T) {
 		}
 	}
 
-	d, err := f.Item(ctx, f.agent, item.Number)
+	d, err := f.Task(ctx, f.agent, item.Number)
 	if err != nil || len(d.OpenBlockers) != 1 || d.BlockedBy[0].Project != f.top+"/a/b" {
 		t.Fatalf("a refused change left %+v, %v", d, err)
 	}
 
 	// A closed blocker does not block, so it can become private. Then it
 	// cannot open again.
-	if err := edit(task.ItemPatch{Status: task.Some(task.StatusDone)}); err != nil {
+	if err := edit(task.Patch{Status: task.Some(task.StatusDone)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -733,13 +582,13 @@ func TestAnOpenBlockerStaysVisible(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want(t, edit(task.ItemPatch{Status: task.Some(task.StatusReady)}), task.Conflict)
+	want(t, edit(task.Patch{Status: task.Some(task.StatusReady)}), task.Conflict)
 
 	if _, err := f.Unblock(ctx, f.user, item.Number, by.Number); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := edit(task.ItemPatch{Status: task.Some(task.StatusReady)}); err != nil {
+	if err := edit(task.Patch{Status: task.Some(task.StatusReady)}); err != nil {
 		t.Error(err)
 	}
 }
@@ -771,7 +620,7 @@ func TestRestoreBelowAnArchivedProject(t *testing.T) {
 		t.Errorf("the hint of the restore is %q", e.Hint)
 	}
 
-	_, err := f.AddItem(t.Context(), f.agent, task.NewItem{Project: below, Title: "x"})
+	_, err := f.AddTask(t.Context(), f.agent, task.NewTask{Project: below, Title: "x"})
 	if e := want(t, err, task.Conflict); !strings.Contains(e.Hint, restore) {
 		t.Errorf("the hint of the new item is %q", e.Hint)
 	}

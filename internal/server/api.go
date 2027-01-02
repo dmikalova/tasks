@@ -35,18 +35,16 @@ func (s *server) apiRoutes() map[string]endpoint {
 		"GET /api/projects":                    s.listProjects,
 		"POST /api/projects":                   s.addProject,
 		"PATCH /api/projects/{path...}":        s.editProject,
-		"GET /api/milestones":                  s.listMilestones,
-		"PUT /api/milestones":                  s.nameMilestone,
 		"GET /api/next":                        s.next,
-		"GET /api/items":                       s.listItems,
-		"POST /api/items":                      s.addItem,
-		"GET /api/items/{id}":                  s.getItem,
-		"PATCH /api/items/{id}":                s.editItem,
-		"POST /api/items/{id}/notes":           s.addNote,
-		"POST /api/items/{id}/refs":            s.addRef,
-		"PUT /api/items/{id}/costs":            s.putCost,
-		"PUT /api/items/{id}/blockers/{by}":    s.block,
-		"DELETE /api/items/{id}/blockers/{by}": s.unblock,
+		"GET /api/tasks":                       s.listItems,
+		"POST /api/tasks":                      s.addItem,
+		"GET /api/tasks/{id}":                  s.getItem,
+		"PATCH /api/tasks/{id}":                s.editItem,
+		"POST /api/tasks/{id}/notes":           s.addNote,
+		"POST /api/tasks/{id}/refs":            s.addRef,
+		"PUT /api/tasks/{id}/costs":            s.putCost,
+		"PUT /api/tasks/{id}/blockers/{by}":    s.block,
+		"DELETE /api/tasks/{id}/blockers/{by}": s.unblock,
 		"/api":                                 noRoute,
 		"/api/":                                noRoute,
 	}
@@ -249,28 +247,6 @@ func (s *server) editProject(c call) (int, any, error) {
 	return http.StatusOK, p, err
 }
 
-func (s *server) listMilestones(c call) (int, any, error) {
-	project := c.URL.Query().Get("project")
-	if err := task.CheckPath(project); err != nil {
-		return 0, nil, err
-	}
-
-	ms, err := s.store.Milestones(c.Context(), c.viewer, project)
-
-	return http.StatusOK, map[string]any{"milestones": ms}, err
-}
-
-func (s *server) nameMilestone(c call) (int, any, error) {
-	req, err := decode[task.MilestoneText](c)
-	if err != nil {
-		return 0, nil, err
-	}
-
-	m, err := s.store.NameMilestone(c.Context(), c.viewer, req)
-
-	return http.StatusOK, m, err
-}
-
 func (s *server) next(c call) (int, any, error) {
 	limit, err := c.integer("limit", nextLimit)
 	if err != nil {
@@ -281,6 +257,7 @@ func (s *server) next(c call) (int, any, error) {
 		c.Context(),
 		c.viewer,
 		c.URL.Query().Get("project"),
+		c.URL.Query().Get("docket"),
 		min(limit, maxNextLimit),
 	)
 
@@ -293,7 +270,7 @@ func (s *server) listItems(c call) (int, any, error) {
 		return 0, nil, err
 	}
 
-	l, err := s.store.Items(c.Context(), c.viewer, f)
+	l, err := s.store.Tasks(c.Context(), c.viewer, f)
 
 	return http.StatusOK, l, err
 }
@@ -301,7 +278,10 @@ func (s *server) listItems(c call) (int, any, error) {
 // filter reads the filter of a list from the query.
 func (c call) filter() (task.Filter, error) {
 	q := c.URL.Query()
-	f := task.Filter{Project: q.Get("project"), Open: c.flag("open"), Text: q.Get("q")}
+	f := task.Filter{
+		Project: q.Get("project"), Docket: q.Get("docket"), Tier: q.Get("tier"),
+		Initiative: q.Get("initiative"), Open: c.flag("open"), Text: q.Get("q"),
+	}
 
 	if s := q.Get("status"); s != "" {
 		f.Statuses = strings.Split(s, ",")
@@ -317,29 +297,16 @@ func (c call) filter() (task.Filter, error) {
 		return f, err
 	}
 
-	switch m := q.Get("milestone"); m {
-	case "":
-	case "none":
-		f.Backlog = true
-	default:
-		n, err := c.integer("milestone", 0)
-		if err != nil {
-			return f, err
-		}
-
-		f.Milestone = &n
-	}
-
 	return f, nil
 }
 
 func (s *server) addItem(c call) (int, any, error) {
-	req, err := decode[task.NewItem](c)
+	req, err := decode[task.NewTask](c)
 	if err != nil {
 		return 0, nil, err
 	}
 
-	it, err := s.store.AddItem(c.Context(), c.viewer, req)
+	it, err := s.store.AddTask(c.Context(), c.viewer, req)
 
 	return http.StatusCreated, it, err
 }
@@ -350,18 +317,18 @@ func (s *server) getItem(c call) (int, any, error) {
 		return 0, nil, err
 	}
 
-	d, err := s.store.Item(c.Context(), c.viewer, n)
+	d, err := s.store.Task(c.Context(), c.viewer, n)
 
 	return http.StatusOK, d, err
 }
 
 func (s *server) editItem(c call) (int, any, error) {
-	n, req, err := change[task.ItemPatch](c)
+	n, req, err := change[task.Patch](c)
 	if err != nil {
 		return 0, nil, err
 	}
 
-	it, err := s.store.EditItem(c.Context(), c.viewer, n, req)
+	it, err := s.store.EditTask(c.Context(), c.viewer, n, req)
 
 	return http.StatusOK, it, err
 }

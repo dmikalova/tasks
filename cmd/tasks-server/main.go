@@ -23,6 +23,7 @@ const (
 	readHeaderTimeout = 10 * time.Second
 	readTimeout       = 60 * time.Second
 	shutdownTimeout   = 8 * time.Second
+	migrateTimeout    = 60 * time.Second
 )
 
 func main() {
@@ -52,6 +53,17 @@ func run() error {
 		return err
 	}
 	defer db.Close()
+
+	// The rows of the first model get their docket, tier and order before the
+	// server takes a request. The step is idempotent, so each start runs it.
+	migrateCtx, cancelMigrate := context.WithTimeout(ctx, migrateTimeout)
+
+	err = db.Migrate(migrateCtx)
+	cancelMigrate()
+
+	if err != nil {
+		return fmt.Errorf("migrate the data: %w", err)
+	}
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,

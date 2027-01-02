@@ -100,5 +100,5 @@ func TestAccountDataEndpoints(t *testing.T) {
 		t.Errorf("the delete: %d", got)
 	}
 
-	s.refused(mine, "GET /api/items/"+id, "", http.StatusNotFound)
+	s.refused(mine, "GET /api/tasks/"+id, "", http.StatusNotFound)
 }

@@ -48,8 +48,8 @@ func TestAScopeGivesTheViewer(t *testing.T) {
 	agents := scoped(t, loginKey, client.ScopeTasksAgents, nil)
 
 	s.must(agents, "GET /api/next", "")
-	s.refused(agents, "GET /api/items/"+id, "", http.StatusNotFound)
-	s.must(scoped(t, loginKey, client.ScopeTasks, nil), "GET /api/items/"+id, "")
+	s.refused(agents, "GET /api/tasks/"+id, "", http.StatusNotFound)
+	s.must(scoped(t, loginKey, client.ScopeTasks, nil), "GET /api/tasks/"+id, "")
 }
 
 func TestTheAPIRefusesAnotherAccessToken(t *testing.T) {

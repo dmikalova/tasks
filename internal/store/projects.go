@@ -32,7 +32,7 @@ func (s *Store) Projects(
 				continue
 			}
 
-			p := n.project()
+			p := w.tree.project(n)
 			p.Open, p.Done = counts[n.id].open, counts[n.id].done
 			out = append(out, p)
 		}
@@ -94,7 +94,7 @@ func (w work) project(ctx context.Context, path string) (task.Project, error) {
 		return task.Project{}, err
 	}
 
-	p := n.project()
+	p := w.tree.project(n)
 	p.Open, p.Done = counts[n.id].open, counts[n.id].done
 
 	return p, nil
@@ -129,10 +129,6 @@ func (s *Store) AddProject(
 			req.Name = slug
 		}
 
-		if req.Priority == 0 {
-			req.Priority = parent.priority
-		}
-
 		if req.Visibility == "" {
 			req.Visibility = defaultVisibility(v, parent)
 		}
@@ -141,11 +137,30 @@ func (s *Store) AddProject(
 			return err
 		}
 
-		_, err = w.Exec(ctx, `
+		d, err := w.newDocket(parent, req.Docket)
+		if err != nil {
+			return err
+		}
+
+		if req.Order == "" {
+			req.Order = task.OrderRanked
+		}
+
+		_, err = w.Exec(
+			ctx,
+			`
 			INSERT INTO tasks.projects
-				(parent_id, slug, name, description, priority, visibility, owner)
-			VALUES ($1::bigint, $2, $3, $4, $5, $6, $7)`,
-			parent.ref(), slug, req.Name, req.Description, req.Priority, req.Visibility, v.Account)
+				(parent_id, slug, name, description, docket_id, task_order, visibility, owner)
+			VALUES ($1::bigint, $2, $3, $4, $5, $6, $7, $8)`,
+			parent.ref(),
+			slug,
+			req.Name,
+			req.Description,
+			d.id,
+			req.Order,
+			req.Visibility,
+			v.Account,
+		)
 		if err != nil {
 			return pathError(err, req.Path)
 		}
@@ -161,7 +176,7 @@ func (s *Store) AddProject(
 // parent returns the project at path. The empty path is the top level.
 func (w work) parent(path string) (*node, error) {
 	if path == "" {
-		return &node{priority: task.DefaultPriority}, nil
+		return &node{}, nil
 	}
 
 	return w.tree.find(path)
@@ -282,9 +297,24 @@ func (s *Store) EditProject(
 			p.Visibility = task.Some(task.Private)
 		}
 
-		err = w.keepBlockers(ctx, func() error { return w.updateProject(ctx, n, parent, slug, p) })
+		d, err := w.editDocket(n, parent, p)
+		if err != nil {
+			return err
+		}
+
+		err = w.keepBlockers(ctx, func() error {
+			if err := w.updateProject(ctx, n, parent, slug, p); err != nil {
+				return err
+			}
+
+			return w.moveToDocket(ctx, n, d)
+		})
 		if err != nil {
 			return pathError(err, target)
+		}
+
+		if err := w.checkDockets(ctx); err != nil {
+			return err
 		}
 
 		out, err = w.project(ctx, target)
@@ -303,7 +333,7 @@ func agentMayEditProject(n *node, target string, p task.ProjectPatch) error {
 	}
 
 	archives := p.Archived.Set && p.Archived.Value != n.archivedAt
-	if n.hides && (archives || target != n.path) {
+	if n.hides && (archives || target != n.path || p.Docket.Set) {
 		return &task.Error{
 			Kind:    task.Forbidden,
 			Message: "an agent cannot move, archive or restore " + n.path,
@@ -343,7 +373,7 @@ func (w work) updateProject(
 			slug        = $3,
 			name        = COALESCE($4::text, name),
 			description = COALESCE($5::text, description),
-			priority    = COALESCE($6::smallint, priority),
+			task_order  = COALESCE($6::text, task_order),
 			visibility  = COALESCE($7::text, visibility),
 			archived_at = CASE
 				WHEN $8::boolean IS NULL THEN archived_at
@@ -352,7 +382,7 @@ func (w work) updateProject(
 			updated_at  = now()
 		WHERE id = $1::bigint`,
 		n.id, parent.ref(), slug,
-		arg(p.Name), arg(p.Description), arg(p.Priority), arg(p.Visibility), arg(p.Archived))
+		arg(p.Name), arg(p.Description), arg(p.Order), arg(p.Visibility), arg(p.Archived))
 
 	return err
 }
@@ -364,4 +394,72 @@ func arg[T any](o task.Opt[T]) any {
 	}
 
 	return o.Value
+}
+
+// newDocket returns the docket of a new project: the docket of the project
+// above, else the one that the request names, else Code. A project below
+// another is in the docket of its top project.
+func (w work) newDocket(parent *node, name string) (*docket, error) {
+	if parent.id != 0 {
+		d, err := w.docketOf(parent)
+		if err != nil {
+			return nil, err
+		}
+
+		if name != "" && name != d.name {
+			return nil, belowDocket(parent.path, d.name)
+		}
+
+		return d, nil
+	}
+
+	if name == "" {
+		return w.tree.defaultDocket()
+	}
+
+	return w.tree.docketNamed(name)
+}
+
+func belowDocket(parent, docket string) error {
+	return &task.Error{
+		Kind:    task.Invalid,
+		Message: "a project below " + parent + " is in the docket " + docket + ", like the project above",
+		Hint:    "Leave the docket out, or move the top project: tasks project edit TOP --docket NAME",
+	}
+}
+
+// editDocket returns the docket that the project has after the edit: the one
+// of the project above, or the one that a top project is given.
+func (w work) editDocket(n, parent *node, p task.ProjectPatch) (*docket, error) {
+	name := ""
+	if p.Docket.Set {
+		name = p.Docket.Value
+	}
+
+	if parent.id != 0 {
+		return w.newDocket(parent, name)
+	}
+
+	if name != "" {
+		return w.tree.docketNamed(name)
+	}
+
+	return w.docketOf(n)
+}
+
+// moveToDocket puts a project and every project below it in a docket.
+func (w work) moveToDocket(ctx context.Context, n *node, d *docket) error {
+	_, err := w.Exec(ctx, `
+		WITH RECURSIVE below(id) AS (
+			SELECT $1::bigint
+			UNION
+			SELECT p.id FROM tasks.projects p JOIN below ON p.parent_id = below.id
+		)
+		UPDATE tasks.projects SET docket_id = $2::bigint
+		WHERE id IN (SELECT id FROM below) AND docket_id IS DISTINCT FROM $2::bigint`, n.id, d.id)
+	if err != nil {
+		return fmt.Errorf("move the project to the docket: %w", err)
+	}
+
+	return nil
 }

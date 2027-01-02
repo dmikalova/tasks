@@ -10,17 +10,17 @@ import (
 	"github.com/dmikalova/tasks/internal/task"
 )
 
-// touch checks that the viewer sees the item, and sets its change time.
+// touch checks that the viewer sees the task, and sets its change time.
 func (w work) touch(ctx context.Context, number int64) error {
 	tag, err := w.Exec(ctx, `
-		UPDATE tasks.items SET updated_at = now()
-		WHERE number = $1 AND project_id = ANY($2::bigint[])`, number, w.tree.ids())
+		UPDATE tasks.items i SET updated_at = now()
+		WHERE i.number = $1 AND `+w.seen("i", "$2", "$3"), number, w.tree.ids(), w.viewer.Account)
 	if err != nil {
-		return fmt.Errorf("find the item: %w", err)
+		return fmt.Errorf("find the task: %w", err)
 	}
 
 	if tag.RowsAffected() == 0 {
-		return task.NoItem(number)
+		return task.NoTask(number)
 	}
 
 	return nil
@@ -220,13 +220,13 @@ func (w work) costs(ctx context.Context, number int64, out *task.Costs) error {
 	return nil
 }
 
-// Block makes blocker block the item, and returns the item.
+// Block makes blocker block the task, and returns the task.
 func (s *Store) Block(
 	ctx context.Context,
 	v task.Viewer,
 	number, blocker int64,
-) (task.Item, error) {
-	return s.link(ctx, v, number, blocker, func(w work, item, by task.Item) error {
+) (task.Task, error) {
+	return s.link(ctx, v, number, blocker, func(w work, item, by trow) error {
 		if err := w.mayBlock(ctx, item, by); err != nil {
 			return err
 		}
@@ -239,13 +239,13 @@ func (s *Store) Block(
 	})
 }
 
-// Unblock removes a blocker, and returns the item.
+// Unblock removes a blocker, and returns the task.
 func (s *Store) Unblock(
 	ctx context.Context,
 	v task.Viewer,
 	number, blocker int64,
-) (task.Item, error) {
-	return s.link(ctx, v, number, blocker, func(w work, _, _ task.Item) error {
+) (task.Task, error) {
+	return s.link(ctx, v, number, blocker, func(w work, _, _ trow) error {
 		_, err := w.Exec(ctx,
 			`DELETE FROM tasks.item_blockers WHERE item = $1 AND blocker = $2`, number, blocker)
 
@@ -253,22 +253,22 @@ func (s *Store) Unblock(
 	})
 }
 
-// link runs change on two items that the viewer sees.
+// link runs change on two tasks that the viewer sees.
 func (s *Store) link(
 	ctx context.Context,
 	v task.Viewer,
 	number, blocker int64,
-	change func(w work, item, by task.Item) error,
-) (task.Item, error) {
-	var out task.Item
+	change func(w work, item, by trow) error,
+) (task.Task, error) {
+	var out task.Task
 
 	err := s.write(ctx, v, func(w work) error {
-		item, err := w.item(ctx, number)
+		item, err := w.task(ctx, number)
 		if err != nil {
 			return err
 		}
 
-		by, err := w.item(ctx, blocker)
+		by, err := w.task(ctx, blocker)
 		if err != nil {
 			return err
 		}
@@ -281,7 +281,8 @@ func (s *Store) link(
 			return err
 		}
 
-		out, err = w.item(ctx, number)
+		r, err := w.task(ctx, number)
+		out = r.Task
 
 		return err
 	})
@@ -289,41 +290,66 @@ func (s *Store) link(
 	return out, err
 }
 
-// mayBlock refuses a blocker that would make a cycle, or one that an agent
-// cannot see on an item that it can.
-func (w work) mayBlock(ctx context.Context, item, by task.Item) error {
+// hiddenFromAgents reports whether agents do not see the task: it is in a
+// private project, or it has no project and the user wrote it.
+func (w work) hiddenFromAgents(t trow) bool {
+	if t.projectID == nil {
+		return t.Source != task.SourceAgent
+	}
+
+	return w.tree.byID[*t.projectID].private
+}
+
+// mayBlock refuses a blocker that would make a cycle, one that is above the
+// task, or one that an agent cannot see on a task that it can.
+func (w work) mayBlock(ctx context.Context, item, by trow) error {
 	if item.Number == by.Number {
 		return &task.Error{
 			Kind:    task.Invalid,
 			Message: item.ID + " cannot block itself",
-			Hint:    "Give another item with --by",
+			Hint:    "Give another task with --by",
 		}
 	}
 
-	if by.ID == item.Parent {
-		return parentBlocks(item.ID, by.ID)
-	}
-
-	if w.tree.byPath[by.Project].private && !w.tree.byPath[item.Project].private {
-		return &task.Error{
-			Kind:    task.Invalid,
-			Message: "the private item " + by.ID + " cannot block " + item.ID + ", which agents see",
-			Hint:    "Agents would not see the blocker. Set the item to waiting: tasks status " + item.ID + " waiting",
-		}
-	}
-
-	var cycle bool
+	var above bool
 
 	err := w.QueryRow(ctx, `
 		WITH RECURSIVE up(number) AS (
 			SELECT $1::bigint
 			UNION
-			SELECT b.blocker FROM up
-			JOIN tasks.item_blockers b ON b.item = up.number
-			JOIN tasks.items x ON x.number = b.blocker AND x.project_id = ANY($3::bigint[])
+			SELECT t.parent FROM tasks.items t JOIN up ON t.number = up.number
+			WHERE t.parent IS NOT NULL
 		)
 		SELECT EXISTS (SELECT FROM up WHERE number = $2::bigint)`,
-		by.Number, item.Number, w.tree.ids()).Scan(&cycle)
+		item.Number, by.Number).Scan(&above)
+	if err != nil {
+		return fmt.Errorf("read the parents: %w", err)
+	}
+
+	if above {
+		return parentBlocks(item.ID, by.ID)
+	}
+
+	if w.hiddenFromAgents(by) && !w.hiddenFromAgents(item) {
+		return &task.Error{
+			Kind:    task.Invalid,
+			Message: "the private task " + by.ID + " cannot block " + item.ID + ", which agents see",
+			Hint:    "Agents would not see the blocker. Set the task to waiting: tasks edit " + item.ID + " --status waiting",
+		}
+	}
+
+	var cycle bool
+
+	err = w.QueryRow(ctx, `
+		WITH RECURSIVE up(number) AS (
+			SELECT $1::bigint
+			UNION
+			SELECT b.blocker FROM up
+			JOIN tasks.item_blockers b ON b.item = up.number
+			JOIN tasks.items x ON x.number = b.blocker AND `+w.seen("x", "$3", "$4")+`
+		)
+		SELECT EXISTS (SELECT FROM up WHERE number = $2::bigint)`,
+		by.Number, item.Number, w.tree.ids(), w.viewer.Account).Scan(&cycle)
 	if err != nil {
 		return fmt.Errorf("look for a cycle: %w", err)
 	}

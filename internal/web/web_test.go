@@ -8,30 +8,28 @@ import (
 )
 
 func TestGroup(t *testing.T) {
-	one := 1
-	items := []task.Item{
-		{ID: "T-1", Project: "b", Milestone: &one},
-		{ID: "T-2", Project: "b"},
-		{ID: "T-3", Project: "a"},
-		{ID: "T-4", Project: "b"},
+	tasks := []task.Task{
+		{ID: "T-1", Project: "b", EffectiveTier: "A"},
+		{ID: "T-2", Project: "b", EffectiveTier: "Reserve"},
+		{ID: "T-3", Project: "a", EffectiveTier: "B"},
+		{ID: "T-4", Project: "b", EffectiveTier: "Reserve"},
 	}
 	projects := []task.Project{
-		{Path: "a", Priority: 2}, {Path: "b", Priority: 1}, {Path: "empty", Priority: 1},
+		{Path: "a", Docket: "Work"}, {Path: "b", Docket: "Code"}, {Path: "empty", Docket: "Code"},
 	}
-	titles := map[string][]task.Milestone{"b": {{Number: 1, Title: "First", Done: 3}}}
 
-	got := Group(projects, items, titles)
-	if len(got) != 2 || got[0].Project.Path != "b" || len(got[0].Milestones) != 2 {
+	got := Group(projects, tasks)
+	if len(got) != 2 || got[0].Project.Path != "b" || len(got[0].Tiers) != 2 {
 		t.Fatalf("the groups are %+v", got)
 	}
 
-	first, backlog := got[0].Milestones[0], got[0].Milestones[1]
-	if first.Heading() != "Milestone 1: First" || first.Done != 3 || len(first.Items) != 1 {
-		t.Errorf("milestone 1 is %+v", first)
+	first, reserve := got[0].Tiers[0], got[0].Tiers[1]
+	if first.Name != "A" || len(first.Tasks) != 1 {
+		t.Errorf("tier A is %+v", first)
 	}
 
-	if backlog.Heading() != "Backlog" || len(backlog.Items) != 2 {
-		t.Errorf("the backlog is %+v", backlog)
+	if reserve.Name != "Reserve" || len(reserve.Tasks) != 2 || reserve.Counts() != "2 open" {
+		t.Errorf("the Reserve is %+v", reserve)
 	}
 }
 

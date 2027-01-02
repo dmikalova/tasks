@@ -10,9 +10,11 @@ import (
 )
 
 // The tables of an account and the query that reads their rows as JSON. An
-// item part has no owner of its own: it follows the item.
+// part of a task has no owner of its own: it follows the task.
 var exportQueries = []struct{ name, query string }{
+	{"dockets", `SELECT to_jsonb(t) FROM tasks.dockets t WHERE t.owner = $1 ORDER BY t.id`},
 	{"projects", `SELECT to_jsonb(t) FROM tasks.projects t WHERE t.owner = $1 ORDER BY t.id`},
+	{"initiatives", `SELECT to_jsonb(t) FROM tasks.initiatives t WHERE t.owner = $1 ORDER BY t.id`},
 	{"items", `SELECT to_jsonb(t) FROM tasks.items t WHERE t.owner = $1 ORDER BY t.number`},
 	{"milestones", `SELECT to_jsonb(t) FROM tasks.milestones t
 		JOIN tasks.projects p ON p.id = t.project_id WHERE p.owner = $1 ORDER BY t.project_id, t.number`},
@@ -80,12 +82,17 @@ func (s *Store) DeleteAccount(ctx context.Context, account string) error {
 		}
 
 		// The notes have no cascade, so they go first. One statement for all
-		// the items, because an item can have a parent.
+		// the tasks, because a task can have a parent. The initiatives go after
+		// the tasks that name them, and before the projects that they focus on.
+		// The dockets go last: the projects, the tasks and the initiatives name
+		// them.
 		for _, q := range []string{
 			`DELETE FROM tasks.item_notes n USING tasks.items i
 				WHERE i.number = n.item AND i.owner = $1`,
 			`DELETE FROM tasks.items WHERE owner = $1`,
+			`DELETE FROM tasks.initiatives WHERE owner = $1`,
 			`DELETE FROM tasks.projects WHERE owner = $1`,
+			`DELETE FROM tasks.dockets WHERE owner = $1`,
 		} {
 			if _, err := tx.Exec(ctx, q, account); err != nil {
 				return fmt.Errorf("delete the account data: %w", err)

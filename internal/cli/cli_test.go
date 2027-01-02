@@ -72,84 +72,87 @@ func TestRequests(t *testing.T) {
 		body  string
 	}{
 		"next": {args: []string{"next"}, want: "GET /api/next?limit=10"},
+		"next, docket": {
+			args: []string{"next", "--docket", "Life"}, want: "GET /api/next?docket=Life&limit=10",
+		},
 		"next, flag last": {
 			args: []string{"next", "keyforge/amasser", "--limit", "3"},
 			want: "GET /api/next?limit=3&project=keyforge%2Famasser",
 		},
-		"list is open": {args: []string{"list"}, want: "GET /api/items?limit=200&offset=0&open=true"},
+		"list is open": {args: []string{"list"}, want: "GET /api/tasks?limit=200&offset=0&open=true"},
 		"list filters": {
-			args: []string{"list", "-p", "den", "-m", "none", "--status=done", "--query", "a b"},
-			want: "GET /api/items?limit=200&milestone=none&offset=0&project=den&q=a+b&status=done",
+			args: []string{"list", "-p", "den", "--tier", "reserve", "--docket", "Code", "--status=done", "--query", "a b"},
+			want: "GET /api/tasks?docket=Code&limit=200&offset=0&project=den&q=a+b&status=done&tier=reserve",
 		},
-		"show": {args: []string{"show", "12"}, want: "GET /api/items/T-12"},
+		"show": {args: []string{"show", "12"}, want: "GET /api/tasks/T-12"},
 		"add, flags after the title": {
-			args: []string{"add", "A title", "-p", "keyforge/amasser", "-m", "2", "--body", "-", "--priority", "1"},
-			want: "POST /api/items", input: "line 1\nline 2\n",
-			body: `{"project":"keyforge/amasser","title":"A title","body":"line 1\nline 2","milestone":2,"priority":1}`,
+			args: []string{"add", "A title", "-p", "keyforge/amasser", "--tier", "b", "--body", "-", "--initiative", "I-3"},
+			want: "POST /api/tasks", input: "line 1\nline 2\n",
+			body: `{"project":"keyforge/amasser","title":"A title","body":"line 1\nline 2","tier":"b","initiative":"I-3"}`,
 		},
 		"add, flags before the title": {
 			args: []string{"add", "-p", "den", "--source", "user", "--body-file", file, "A title"},
-			want: "POST /api/items",
+			want: "POST /api/tasks",
 			body: `{"project":"den","title":"A title","body":"from a file","source":"user"}`,
 		},
 		"edit": {
-			args: []string{"edit", "T-12", "--milestone", "none", "--body", ""},
-			want: "PATCH /api/items/T-12", body: `{"body":"","milestone":null}`,
+			args: []string{"edit", "T-12", "--tier", "none", "--body", "", "--before", "I-2"},
+			want: "PATCH /api/tasks/T-12", body: `{"body":"","tier":null,"before":"I-2"}`,
 		},
 		"add a subtask": {
 			args: []string{"add", "A part", "--parent", "T-12"},
-			want: "POST /api/items", body: `{"title":"A part","parent":"T-12"}`,
+			want: "POST /api/tasks", body: `{"title":"A part","parent":"T-12"}`,
 		},
 		"edit the parent": {
 			args: []string{"edit", "T-13", "--parent", "T-12"},
-			want: "PATCH /api/items/T-13", body: `{"parent":"T-12"}`,
+			want: "PATCH /api/tasks/T-13", body: `{"parent":"T-12"}`,
 		},
 		"edit, no parent": {
 			args: []string{"edit", "T-13", "--parent", "none"},
-			want: "PATCH /api/items/T-13", body: `{"parent":null}`,
+			want: "PATCH /api/tasks/T-13", body: `{"parent":null}`,
 		},
 		"status": {
 			args: []string{"status", "t-12", "active", "--if", "ready"},
-			want: "PATCH /api/items/T-12", body: `{"status":"active","if_status":"ready"}`,
+			want: "PATCH /api/tasks/T-12", body: `{"status":"active","if_status":"ready"}`,
 		},
 		"note": {
 			args: []string{"note", "T-12", "--kind", "result", "it works"},
-			want: "POST /api/items/T-12/notes", body: `{"kind":"result","body":"it works"}`,
+			want: "POST /api/tasks/T-12/notes", body: `{"kind":"result","body":"it works"}`,
 		},
 		"note from the input": {
 			args: []string{"note", "T-12", "-"}, input: "piped\n",
-			want: "POST /api/items/T-12/notes", body: `{"kind":"note","body":"piped"}`,
+			want: "POST /api/tasks/T-12/notes", body: `{"kind":"note","body":"piped"}`,
 		},
 		"note that looks like a flag": {
 			args: []string{"note", "--kind=spec", "--", "T-12", "--limit is wrong"},
-			want: "POST /api/items/T-12/notes", body: `{"kind":"spec","body":"--limit is wrong"}`,
+			want: "POST /api/tasks/T-12/notes", body: `{"kind":"spec","body":"--limit is wrong"}`,
 		},
 		"note that is a list": {
 			args: []string{"note", "T-12", "- first point\n- second", "--kind", "spec"},
-			want: "POST /api/items/T-12/notes", body: `{"kind":"spec","body":"- first point\n- second"}`,
+			want: "POST /api/tasks/T-12/notes", body: `{"kind":"spec","body":"- first point\n- second"}`,
 		},
 		"flag value with a dash": {
 			args: []string{"edit", "T-12", "--body", "--", "--title", "-5 degrees"},
-			want: "PATCH /api/items/T-12", body: `{"title":"-5 degrees","body":"--"}`,
+			want: "PATCH /api/tasks/T-12", body: `{"title":"-5 degrees","body":"--"}`,
 		},
-		"block":   {args: []string{"block", "T-12", "--by", "T-9"}, want: "PUT /api/items/T-12/blockers/T-9"},
-		"unblock": {args: []string{"unblock", "T-12", "--by", "9"}, want: "DELETE /api/items/T-12/blockers/T-9"},
+		"block":   {args: []string{"block", "T-12", "--by", "T-9"}, want: "PUT /api/tasks/T-12/blockers/T-9"},
+		"unblock": {args: []string{"unblock", "T-12", "--by", "9"}, want: "DELETE /api/tasks/T-12/blockers/T-9"},
 		"ref": {
 			args: []string{"ref", "T-12", "--kind", "commit", "--repo", "den", "--ref", "abc123"},
-			want: "POST /api/items/T-12/refs", body: `{"kind":"commit","repo":"den","ref":"abc123"}`,
+			want: "POST /api/tasks/T-12/refs", body: `{"kind":"commit","repo":"den","ref":"abc123"}`,
 		},
 		"cost": {
 			args: []string{
 				"cost", "T-12", "--thread", "a", "--provider", "anthropic", "--model", "opus",
 				"--input", "10", "--output", "2", "--usd", "0.5",
 			},
-			want: "PUT /api/items/T-12/costs",
+			want: "PUT /api/tasks/T-12/costs",
 			body: `{"thread":"a","provider":"anthropic","model":"opus","input_tokens":10,"output_tokens":2,"cached_tokens":0,"usd":0.5}`,
 		},
 		"projects": {args: []string{"projects"}, want: "GET /api/projects?archived=false"},
 		"project add": {
-			args: []string{"project", "add", "den", "--priority", "2"},
-			want: "POST /api/projects", body: `{"path":"den","priority":2}`,
+			args: []string{"project", "add", "den", "--docket", "Life", "--order", "random"},
+			want: "POST /api/projects", body: `{"path":"den","docket":"Life","order":"random"}`,
 		},
 		"project edit": {
 			args: []string{"project", "edit", "keyforge/amasser", "--archived"},
@@ -158,11 +161,6 @@ func TestRequests(t *testing.T) {
 		"project restore": {
 			args: []string{"project", "edit", "den", "--archived=false", "--path", "home/den"},
 			want: "PATCH /api/projects/den", body: `{"path":"home/den","archived":false}`,
-		},
-		"milestones": {args: []string{"milestone", "den"}, want: "GET /api/milestones?project=den"},
-		"milestone": {
-			args: []string{"milestone", "den", "1", "--title", "First"},
-			want: "PUT /api/milestones", body: `{"project":"den","number":1,"title":"First"}`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -204,12 +202,10 @@ func TestWrongUse(t *testing.T) {
 		"no item":           {"show"},
 		"not an item":       {"show", "twelve"},
 		"title in two":      {"add", "A", "title", "-p", "den"},
-		"bad milestone":     {"add", "A title", "-p", "den", "-m", "one"},
+		"bad tier":          {"add", "A title", "-p", "den", "--tier", "Z"},
 		"nothing to change": {"edit", "T-12"},
 		"no change":         {"project", "edit", "den"},
 		"no blocker":        {"block", "T-12"},
-		"no text":           {"milestone", "den", "1"},
-		"no milestone":      {"milestone", "den", "--title", "x"},
 		"two bodies":        {"edit", "T-12", "--body", "a", "--body-file", "b"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -321,16 +317,16 @@ func TestEnvironment(t *testing.T) {
 }
 
 func TestOutput(t *testing.T) {
-	const items = `{"total":3,"items":[
-		{"id":"T-1","project":"den","title":"First","status":"ready","priority":1,"milestone":2,"open_blockers":[],"open_subtasks":2,"closed_subtasks":1},
-		{"id":"T-10","project":"keyforge/amasser","title":"Second","status":"in_review","priority":3,
-		 "milestone":null,"open_blockers":["T-1"],"parent":"T-4"}]}`
+	const items = `{"total":3,"tasks":[
+		{"id":"T-1","project":"den","docket":"Code","title":"First","status":"ready","effective_tier":"B","open_blockers":[],"open_subtasks":2,"closed_subtasks":1},
+		{"id":"T-10","docket":"Life","title":"Second","status":"in_review","effective_tier":"Reserve",
+		 "open_blockers":["T-1"],"parent":"T-4"}]}`
 
 	a := newAPI(t, http.StatusOK, items)
 
-	want := `  T-1   ready      P1  M2       den               First (1 of 3 subtasks closed)
-  T-10  in_review  P3  backlog  keyforge/amasser  Second (subtask of T-4) (blocked by T-1)
-2 of 3 items. See more with --offset
+	want := `  T-1   ready      B        Code/den  First (1 of 3 subtasks closed)
+  T-10  in_review  Reserve  Life      Second (subtask of T-4) (blocked by T-1)
+2 of 3 tasks. See more with --offset
 `
 	if r := a.tasks("", "list"); r.out != want {
 		t.Errorf("the list is\n%s\nwant\n%s", r.out, want)
@@ -345,7 +341,7 @@ func TestShow(t *testing.T) {
 	a := newAPI(
 		t,
 		http.StatusOK,
-		`{"id":"T-12","project":"den","title":"First","status":"active","priority":1,
+		`{"id":"T-12","project":"den","title":"First","status":"active","effective_tier":"A","docket":"Code",
 		"source":"user","body":"The text","created_at":"2026-12-28T10:00:00Z","started_at":"2026-12-28T11:00:00Z",
 		"parent":"T-4","subtasks":[{"id":"T-14","title":"Part","status":"ready"}],
 		"blocked_by":[{"id":"T-9","title":"Other","status":"done"}],

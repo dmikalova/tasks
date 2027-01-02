@@ -82,14 +82,14 @@ func (s *server) homeView(
 
 	v.Projects = projects
 
-	list, err := s.store.Items(ctx, who, task.Filter{
+	list, err := s.store.Tasks(ctx, who, task.Filter{
 		Project: project, Open: true, Limit: homeItems,
 	})
 	if err != nil {
 		return v, err
 	}
 
-	for _, it := range list.Items {
+	for _, it := range list.Tasks {
 		switch it.Status {
 		case task.StatusWaiting:
 			v.Waiting = append(v.Waiting, it)
@@ -98,12 +98,7 @@ func (s *server) homeView(
 		}
 	}
 
-	titles, err := s.store.OwnMilestones(ctx, who)
-	if err != nil {
-		return v, err
-	}
-
-	v.Groups = web.Group(projects, list.Items, titles)
+	v.Groups = web.Group(projects, list.Tasks)
 
 	return v, nil
 }
@@ -116,7 +111,7 @@ func (s *server) itemPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	d, err := s.store.Item(r.Context(), s.pageViewer(r), number)
+	d, err := s.store.Task(r.Context(), s.pageViewer(r), number)
 	if err != nil {
 		s.problem(w, r, err)
 

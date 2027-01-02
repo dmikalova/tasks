@@ -21,28 +21,28 @@ func showNext(w io.Writer, n task.Next) {
 	section(w, "Next", n.Next)
 }
 
-func section(w io.Writer, title string, items []task.Item) {
+func section(w io.Writer, title string, tasks []task.Task) {
 	write(w, "%s:\n", title)
 
-	if len(items) == 0 {
+	if len(tasks) == 0 {
 		write(w, "  nothing\n")
 
 		return
 	}
 
-	table(w, items)
+	table(w, tasks)
 }
 
-func table(w io.Writer, items []task.Item) {
+func table(w io.Writer, tasks []task.Task) {
 	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	for _, it := range items {
+	for _, it := range tasks {
 		write(t, "  %s\n", strings.Join(columns(it), "\t"))
 	}
 
 	_ = t.Flush()
 }
 
-func columns(it task.Item) []string {
+func columns(it task.Task) []string {
 	title := it.Title
 	if it.Parent != "" {
 		title += " (subtask of " + it.Parent + ")"
@@ -59,43 +59,47 @@ func columns(it task.Item) []string {
 	return []string{
 		it.ID,
 		it.Status,
-		fmt.Sprintf("P%d", it.Priority),
-		milestone(it.Milestone),
-		it.Project,
+		it.EffectiveTier,
+		it.Docket + projectSuffix(it.Project),
 		title,
 	}
 }
 
-func milestone(m *int) string {
-	if m == nil {
-		return "backlog"
+// projectSuffix writes the project after the docket, with a slash.
+func projectSuffix(project string) string {
+	if project == "" {
+		return ""
 	}
 
-	return fmt.Sprintf("M%d", *m)
+	return "/" + project
 }
 
-func showList(w io.Writer, l task.ItemList) {
-	if len(l.Items) == 0 {
-		write(w, "no items (%d in all)\n", l.Total)
+func showList(w io.Writer, l task.List) {
+	if len(l.Tasks) == 0 {
+		write(w, "no tasks (%d in all)\n", l.Total)
 
 		return
 	}
 
-	table(w, l.Items)
+	table(w, l.Tasks)
 
-	if len(l.Items) < l.Total {
-		write(w, "%d of %d items. See more with --offset\n", len(l.Items), l.Total)
+	if len(l.Tasks) < l.Total {
+		write(w, "%d of %d tasks. See more with --offset\n", len(l.Tasks), l.Total)
 	}
 }
 
-func showItem(w io.Writer, it task.Item) {
+func showTask(w io.Writer, it task.Task) {
 	write(w, "%s\n", strings.Join(columns(it), "  "))
 }
 
 func showDetail(w io.Writer, d task.Detail) {
 	write(w, "%s %s\n", d.ID, d.Title)
-	write(w, "%s  %s  P%d  %s  from %s\n",
-		d.Status, d.Project, d.Priority, milestone(d.Milestone), d.Source)
+	write(w, "%s  tier %s  %s  from %s\n",
+		d.Status, d.EffectiveTier, d.Docket+projectSuffix(d.Project), d.Source)
+
+	if d.Initiative != nil {
+		write(w, "initiative %s\n", *d.Initiative)
+	}
 	write(w, "added %s%s%s\n",
 		stamp(d.CreatedAt), when("  started ", d.StartedAt), when("  closed ", d.ClosedAt))
 
@@ -194,41 +198,11 @@ func projectColumns(p task.Project) []string {
 	}
 
 	return []string{
-		p.Path, fmt.Sprintf("P%d", p.Priority), p.Visibility,
+		p.Path, p.Docket, p.Order, p.Visibility,
 		fmt.Sprintf("%d open", p.Open), fmt.Sprintf("%d done", p.Done), name,
 	}
 }
 
 func showProject(w io.Writer, p task.Project) {
 	write(w, "%s\n", strings.Join(projectColumns(p), "  "))
-}
-
-func showMilestones(w io.Writer, v struct{ Milestones []task.Milestone }) {
-	for _, m := range v.Milestones {
-		showMilestone(w, m)
-	}
-
-	if len(v.Milestones) == 0 {
-		write(w, "no milestones\n")
-	}
-}
-
-func showMilestone(w io.Writer, m task.Milestone) {
-	write(w, "%s M%d: %d open, %d done%s\n",
-		m.Project, m.Number, m.Open, m.Done, after(m.Title))
-
-	for _, p := range m.Parts {
-		if p.Project != m.Project {
-			write(w, "  %s: %d open, %d done%s\n", p.Project, p.Open, p.Done, after(p.Title))
-		}
-	}
-}
-
-// after puts a title at the end of a line, if there is one.
-func after(title string) string {
-	if title == "" {
-		return ""
-	}
-
-	return "  " + title
 }
