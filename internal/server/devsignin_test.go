@@ -52,8 +52,10 @@ func TestTestSignIn(t *testing.T) {
 	} {
 		t.Run(tc.as, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			h.ServeHTTP(w, httptest.NewRequest(
-				http.MethodGet, "http://localhost:8080/dev/sign-in?as="+tc.as+"&next=/", nil))
+			in := httptest.NewRequest(
+				http.MethodGet, "http://localhost:8080/dev/sign-in?as="+tc.as+"&next=/", nil)
+			in.RemoteAddr = loopbackAddr
+			h.ServeHTTP(w, in)
 
 			if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
 				t.Fatalf("sign-in = %d to %q", w.Code, w.Header().Get("Location"))
@@ -86,7 +88,8 @@ func TestTestSignIn(t *testing.T) {
 	}
 }
 
-// TestTestSignInOnlyOnLoopback: a public Host and a POST get no cookie.
+// TestTestSignInOnlyOnLoopback: a public Host, a remote client and a POST get
+// no cookie.
 func TestTestSignInOnlyOnLoopback(t *testing.T) {
 	s, err := clienttest.New(clienttest.Config{Domain: client.MklvTech})
 	if err != nil {
@@ -95,11 +98,19 @@ func TestTestSignInOnlyOnLoopback(t *testing.T) {
 
 	h := New(Options{Store: pagesStore{}, Login: s.Client(), DevSignIn: s.Handler()})
 
-	for _, req := range []*http.Request{
-		httptest.NewRequest(http.MethodGet, "https://tasks.mklv.tech/dev/sign-in?as=roles", nil),
-		httptest.NewRequest(http.MethodPost, "http://localhost:8080/dev/sign-in?as=roles",
-			strings.NewReader("")),
-	} {
+	remote := httptest.NewRequest(http.MethodGet, "http://localhost:8080/dev/sign-in?as=roles", nil)
+	public := httptest.NewRequest(
+		http.MethodGet,
+		"https://tasks.mklv.tech/dev/sign-in?as=roles",
+		nil,
+	)
+	post := httptest.NewRequest(http.MethodPost, "http://localhost:8080/dev/sign-in?as=roles",
+		strings.NewReader(""))
+
+	// Only the client of the remote request is not on this machine.
+	public.RemoteAddr, post.RemoteAddr = loopbackAddr, loopbackAddr
+
+	for _, req := range []*http.Request{remote, public, post} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
 
@@ -108,3 +119,7 @@ func TestTestSignInOnlyOnLoopback(t *testing.T) {
 		}
 	}
 }
+
+// loopbackAddr is a client on this machine. httptest gives 192.0.2.1, which
+// the test sign-in turns away.
+const loopbackAddr = "127.0.0.1:50000"
