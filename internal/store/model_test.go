@@ -1,7 +1,9 @@
 package store
 
 import (
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dmikalova/tasks/internal/task"
@@ -838,4 +840,158 @@ func (f *fixture) detailAs(v task.Viewer, number int64) task.Detail {
 	}
 
 	return d
+}
+
+// TestAnAgentCannotHideABlockerByMovingATask: T-5 is the work of an agent in a
+// project, its subtask T-6 is the word of the user, and T-6 blocks a task that
+// agents see. Out of its project T-5 stays visible, and T-6 does not.
+func TestAnAgentCannotHideABlockerByMovingATask(t *testing.T) {
+	f := open(t)
+	ctx := t.Context()
+
+	top := f.add(task.NewTask{Title: "top"})
+	part, err := f.AddTask(ctx, f.user, task.NewTask{Title: "part", Parent: top.ID, Source: "user"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	blocked := f.add(task.NewTask{Title: "blocked"})
+	if _, err := f.Block(ctx, f.agent, blocked.Number, part.Number); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = f.EditTask(
+		ctx,
+		f.agent,
+		top.Number,
+		task.Patch{Project: task.Null[string](), Docket: task.Some("Life")},
+	)
+
+	e, ok := errors.AsType[*task.Error](err)
+	if !ok {
+		t.Fatalf("the move gave %v", err)
+	}
+
+	if strings.Contains(e.Message+e.Hint, part.ID) || e.Hint == "" {
+		t.Errorf("the error names the hidden task or has no hint: %+v", e)
+	}
+
+	if d := f.detailAs(f.agent, top.Number); d.Project != f.top {
+		t.Errorf("the task moved to %q", d.Project)
+	}
+
+	if d := f.detailAs(f.agent, blocked.Number); len(d.BlockedBy) != 1 {
+		t.Errorf("the blockers are %+v", d.BlockedBy)
+	}
+}
+
+// TestAnAgentSeesNoCountOrParentOfAHiddenTask: in a docket, a task of the
+// agent has a subtask of the user, and a task of the agent is a subtask of a
+// task of the user.
+func TestAnAgentSeesNoCountOrParentOfAHiddenTask(t *testing.T) {
+	f := open(t)
+	ctx := t.Context()
+
+	mine := f.add(task.NewTask{Title: "mine", Docket: "Life"})
+
+	hidden, err := f.AddTask(
+		ctx,
+		f.user,
+		task.NewTask{Title: "hidden", Parent: mine.ID, Source: "user"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	words, err := f.AddTask(
+		ctx,
+		f.user,
+		task.NewTask{Title: "words", Docket: "Life", Source: "user"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	under, err := f.AddTask(
+		ctx,
+		f.user,
+		task.NewTask{Title: "under", Parent: words.ID, Source: "agent"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, v := range []task.Viewer{f.agent, f.user} {
+		d := f.detailAs(v, mine.Number)
+		want := 0
+
+		if v.Role == task.Owner {
+			want = 1
+		}
+
+		if d.OpenSubtasks != want || len(d.Subtasks) != want {
+			t.Errorf(
+				"%s sees %d open subtasks and %d listed of %s",
+				v.Role,
+				d.OpenSubtasks,
+				len(d.Subtasks),
+				mine.ID,
+			)
+		}
+
+		for _, it := range f.listedTasks(v, task.Filter{}) {
+			if it.Number == mine.Number && it.OpenSubtasks != want {
+				t.Errorf("%s sees %d in the list", v.Role, it.OpenSubtasks)
+			}
+		}
+	}
+
+	if d := f.detailAs(f.agent, under.Number); d.Parent != "" {
+		t.Errorf("the agent sees the parent %s of a hidden task", d.Parent)
+	}
+
+	if d := f.detailAs(f.user, under.Number); d.Parent != words.ID {
+		t.Errorf("the owner sees the parent %q", d.Parent)
+	}
+
+	// The agent still changes what it sees.
+	if _, err := f.EditTask(
+		ctx,
+		f.agent,
+		under.Number,
+		task.Patch{Title: task.Some("renamed")},
+	); err != nil {
+		t.Errorf("the edit of a subtask with a hidden parent gives %v", err)
+	}
+
+	// Closing the parent with a hidden open subtask does not name it.
+	_, err = f.EditTask(ctx, f.agent, mine.Number, task.Patch{Status: task.Some("done")})
+
+	e, ok := errors.AsType[*task.Error](err)
+	if !ok || e.Kind != task.Conflict || strings.Contains(e.Message+e.Hint, hidden.ID) ||
+		!strings.Contains(e.Message, "cannot see") || !strings.Contains(e.Hint, "user") {
+		t.Errorf("the close gives %v", err)
+	}
+
+	// The owner sees the subtask in the message.
+	_, err = f.EditTask(ctx, f.user, mine.Number, task.Patch{Status: task.Some("done")})
+	if e, ok := errors.AsType[*task.Error](
+		err,
+	); !ok ||
+		!strings.Contains(e.Message, "1 open subtasks") {
+		t.Errorf("the owner gets %v", err)
+	}
+}
+
+func (f *fixture) listedTasks(v task.Viewer, filter task.Filter) []task.Task {
+	f.t.Helper()
+
+	filter.Open = true
+
+	l, err := f.Tasks(f.t.Context(), v, filter)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+
+	return l.Tasks
 }

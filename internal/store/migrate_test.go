@@ -48,6 +48,8 @@ func TestMigrationMovesTheFirstModel(t *testing.T) {
 		}
 	}
 
+	forgetMigration(t, f)
+
 	for slug, priority := range map[string]int{"high": 1, "low": 4} {
 		_, err := f.pool.Exec(ctx, `
 			INSERT INTO tasks.projects (slug, name, owner, priority) VALUES ($1, $1, $2, $3)`,
@@ -169,4 +171,169 @@ func TestMigrationMovesTheFirstModel(t *testing.T) {
 			"high, milestone 5",
 		},
 	)
+}
+
+// forgetMigration lets the test run the move from the first model, which the
+// server runs one time.
+func forgetMigration(t *testing.T, f *fixture) {
+	t.Helper()
+
+	if _, err := f.pool.Exec(t.Context(), `DELETE FROM tasks.migrations`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *fixture) ownTier(number int64) string {
+	f.t.Helper()
+
+	if d := f.detailAs(f.user, number); d.Tier != nil {
+		return *d.Tier
+	}
+
+	return "none"
+}
+
+func (f *fixture) ordOf(number int64) string {
+	f.t.Helper()
+
+	var ord string
+	if err := f.pool.QueryRow(f.t.Context(), `SELECT ord::text FROM tasks.items WHERE number = $1`, number).
+		Scan(&ord); err != nil {
+		f.t.Fatal(err)
+	}
+
+	return ord
+}
+
+// TestTheBackfillRunsOnce: the order 0 and a task without a tier are what
+// normal use makes, so they do not mean "not migrated".
+func TestTheBackfillRunsOnce(t *testing.T) {
+	f := open(t)
+	ctx := t.Context()
+	forgetMigration(t, f)
+
+	three := 3
+	cleared := f.seedOld(f.top, "a cleared tier", &three, 1, nil)
+	other := f.seedOld(f.top, "the second", &three, 2, nil)
+
+	if err := f.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if own := f.ownTier(cleared); own != "C" || f.ordOf(cleared) == "0" {
+		t.Fatalf("the first run left tier %s and order %s", own, f.ordOf(cleared))
+	}
+
+	// The user clears the tier, and an edit leaves an order of 0.
+	if _, err := f.pool.Exec(ctx, `UPDATE tasks.items SET tier = NULL, ord = 0 WHERE number = $1`,
+		cleared); err != nil {
+		t.Fatal(err)
+	}
+
+	before := f.ordOf(other)
+
+	if err := f.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if own := f.ownTier(
+		cleared,
+	); own != "none" || f.ordOf(cleared) != "0" ||
+		f.ordOf(other) != before {
+		t.Errorf(
+			"the second run changed: tier %s, orders %s and %s",
+			own,
+			f.ordOf(cleared),
+			f.ordOf(other),
+		)
+	}
+
+	var marks int
+	if err := f.pool.QueryRow(ctx, `SELECT count(*) FROM tasks.migrations WHERE name = 'model-v1'`).
+		Scan(&marks); err != nil || marks != 1 {
+		t.Errorf("the marker has %d rows, %v", marks, err)
+	}
+}
+
+// TestAProjectWithoutADocketIsFixedAtEachStart: the old revision can add a
+// project after the marker. The next start gives it a docket, and a task in
+// it does not fail.
+func TestAProjectWithoutADocketIsFixedAtEachStart(t *testing.T) {
+	f := open(t)
+	ctx := t.Context()
+
+	if err := f.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := f.pool.Exec(ctx, `UPDATE tasks.projects SET docket_id = NULL WHERE owner = $1`,
+		f.user.Account); err != nil {
+		t.Fatal(err)
+	}
+
+	// Before the next start, a task in the project and a change of it work.
+	it := f.add(task.NewTask{Project: f.top})
+	if _, err := f.EditTask(
+		ctx,
+		f.user,
+		it.Number,
+		task.Patch{Title: task.Some("changed")},
+	); err != nil {
+		t.Fatalf("a project without a docket gives: %v", err)
+	}
+
+	if err := f.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	var n int
+	if err := f.pool.QueryRow(ctx, `SELECT count(*) FROM tasks.projects
+		WHERE owner = $1 AND docket_id IS NULL`, f.user.Account).Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d projects have no docket, %v", n, err)
+	}
+}
+
+// TestARenamedDocketIsNotMadeAgain: an owner with a docket gets no default
+// ones in the move, as in ensureDockets.
+func TestARenamedDocketIsNotMadeAgain(t *testing.T) {
+	f := open(t)
+	ctx := t.Context()
+	forgetMigration(t, f)
+
+	for _, q := range []string{
+		`UPDATE tasks.dockets SET name = 'Home' WHERE owner = $1 AND name = 'Code'`,
+		`DELETE FROM tasks.dockets WHERE owner = $1 AND name <> 'Home'`,
+	} {
+		if _, err := f.pool.Exec(ctx, q, f.user.Account); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := f.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	var names []string
+
+	rows, err := f.pool.Query(
+		ctx,
+		`SELECT name FROM tasks.dockets WHERE owner = $1`,
+		f.user.Account,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+
+		names = append(names, n)
+	}
+
+	if !slices.Equal(names, []string{"Home"}) {
+		t.Errorf("the dockets are %v", names)
+	}
 }

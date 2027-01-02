@@ -46,12 +46,9 @@ func (w work) hiddenBlockers(ctx context.Context) (map[pair]bool, error) {
 }
 
 // keepBlockers runs a change of the owner, and refuses it if it hides an open
-// blocker from the agents. An agent cannot make such a change.
+// blocker from the agents. It holds for the owner and for an agent: an agent
+// can make a task of the user unseen by moving its parent.
 func (w work) keepBlockers(ctx context.Context, change func() error) error {
-	if w.viewer.Role != task.Owner {
-		return change()
-	}
-
 	before, err := w.hiddenBlockers(ctx)
 	if err != nil {
 		return err
@@ -72,14 +69,22 @@ func (w work) keepBlockers(ctx context.Context, change func() error) error {
 
 	for p := range after {
 		if !before[p] {
-			return hiddenError(p)
+			return w.hiddenError(p)
 		}
 	}
 
 	return nil
 }
 
-func hiddenError(p pair) error {
+func (w work) hiddenError(p pair) error {
+	if w.viewer.Role != task.Owner {
+		return &task.Error{
+			Kind:    task.Conflict,
+			Message: "this change would hide a blocker of " + task.ID(p.blocked) + " from agents",
+			Hint:    "Ask the user to make the change",
+		}
+	}
+
 	blocked, blocker := task.ID(p.blocked), task.ID(p.blocker)
 
 	return &task.Error{
@@ -93,6 +98,6 @@ func hiddenError(p pair) error {
 // visible projects $1: in one of them, or without a project and written by
 // an agent.
 func agentSees(alias string) string {
-	return "(" + alias + ".project_id = ANY($1::bigint[]) OR (" + alias +
+	return "(COALESCE(" + alias + ".project_id = ANY($1::bigint[]), false) OR (" + alias +
 		".project_id IS NULL AND " + alias + ".source = 'agent'))"
 }

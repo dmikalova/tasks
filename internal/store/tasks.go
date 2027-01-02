@@ -69,13 +69,16 @@ func (w work) tasks(ctx context.Context, g *graph, q query, body bool) ([]trow, 
 		             AND `+w.seen("x", ids, account)+`
 		           ORDER BY b.blocker
 		       ),
-		       i.parent, sub.open, sub.closed
+		       i.parent, sub.open, sub.closed,
+		       (i.parent IS NULL OR EXISTS (
+		           SELECT FROM tasks.items q WHERE q.number = i.parent AND `+w.seen("q", ids, account)+`))
 		FROM tasks.items i
 		LEFT JOIN tasks.projects p ON p.id = i.project_id
 		CROSS JOIN LATERAL (
 		    SELECT count(*) FILTER (WHERE s.closed_at IS NULL) AS open,
 		           count(s.closed_at) AS closed
 		    FROM tasks.items s WHERE s.parent = i.number
+		          AND `+w.seen("s", ids, account)+`
 		) sub
 		WHERE `+strings.Join(where, " AND ")+` ORDER BY i.number`, args...)
 	if err != nil {
@@ -94,14 +97,15 @@ func (w work) tasks(ctx context.Context, g *graph, q query, body bool) ([]trow, 
 
 func (w work) scanTask(g *graph, row pgx.CollectableRow) (trow, error) {
 	var (
-		r        trow
-		docket   *int64
-		blockers []int64
+		r          trow
+		docket     *int64
+		blockers   []int64
+		parentSeen bool
 	)
 
 	err := row.Scan(&r.Number, &r.projectID, &r.ownDocket, &docket, &r.Title, &r.Body,
 		&r.Status, &r.Source, &r.tier, &r.initID, &r.CreatedAt, &r.UpdatedAt, &r.StartedAt,
-		&r.ClosedAt, &blockers, &r.parentID, &r.OpenSubtasks, &r.ClosedSubtasks)
+		&r.ClosedAt, &blockers, &r.parentID, &r.OpenSubtasks, &r.ClosedSubtasks, &parentSeen)
 	if err != nil {
 		return r, err
 	}
@@ -126,7 +130,7 @@ func (w work) scanTask(g *graph, row pgx.CollectableRow) (trow, error) {
 
 	r.EffectiveTier = task.TierName(g.resolve(r.Number).tier)
 
-	if r.parentID != nil {
+	if r.parentID != nil && parentSeen {
 		r.Parent = task.ID(*r.parentID)
 	}
 
@@ -475,16 +479,23 @@ func (p spot) docketColumn() *int64 {
 
 // spotOf returns the place of a task row.
 func (w work) spotOf(r trow) (spot, error) {
-	d := w.tree.docketByID(r.docketID)
-	if d == nil {
-		return spot{}, fmt.Errorf("the docket of %s is not known", r.ID)
-	}
-
 	if r.projectID == nil {
+		d := w.tree.docketByID(r.docketID)
+		if d == nil {
+			return spot{}, fmt.Errorf("the docket of %s is not known", r.ID)
+		}
+
 		return spot{docket: d}, nil
 	}
 
-	return spot{project: w.tree.byID[*r.projectID], docket: d}, nil
+	n := w.tree.byID[*r.projectID]
+
+	d, err := w.docketOf(n)
+	if err != nil {
+		return spot{}, err
+	}
+
+	return spot{project: n, docket: d}, nil
 }
 
 // docketOf returns the docket of a project. A project of the first model
@@ -787,6 +798,12 @@ func (w work) plan(ctx context.Context, old trow, p task.Patch) (change, error) 
 		return ch, openSubtasks(old.Task)
 	}
 
+	if task.Closed(ch.status) {
+		if err := w.hiddenOpenSubtask(ctx, old); err != nil {
+			return ch, err
+		}
+	}
+
 	if p.Parent.Set {
 		ch.parent = nil
 
@@ -820,6 +837,19 @@ func (w work) plan(ctx context.Context, old trow, p task.Patch) (change, error) 
 
 // placeInParent puts a subtask where its top task is.
 func (w work) placeInParent(ctx context.Context, old trow, p task.Patch, ch *change) error {
+	// The viewer cannot see the parent: the subtask stays where it is.
+	if !p.Parent.Set && old.parentID != nil && old.Parent == "" {
+		if p.Project.Set || p.Docket.Set {
+			return &task.Error{
+				Kind:    task.Invalid,
+				Message: old.ID + " is a subtask, so it stays where its top task is",
+				Hint:    "Ask the user to move it",
+			}
+		}
+
+		return nil
+	}
+
 	parent, err := w.newParent(ctx, task.ID(*ch.parent), &old)
 	if err != nil {
 		return err

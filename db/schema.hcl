@@ -815,3 +815,25 @@ table "item_costs" {
     expr = "input_tokens >= 0 AND output_tokens >= 0 AND cached_tokens >= 0 AND usd >= 0"
   }
 }
+
+// The data migrations that ran. A row is the proof that one ran, so the
+// server never runs it again: no value of a column can stand for "not yet
+// migrated", because normal use makes each value.
+table "migrations" {
+  schema = schema.tasks
+
+  column "name" {
+    type = text
+    null = false
+  }
+
+  column "done_at" {
+    type    = timestamptz
+    null    = false
+    default = sql("now()")
+  }
+
+  primary_key {
+    columns = [column.name]
+  }
+}

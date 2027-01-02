@@ -21,7 +21,7 @@ import (
 // account, such as "$3". The condition names the account, so a task without a
 // project cannot come from another one.
 func (w work) seen(alias, ids, account string) string {
-	in := alias + ".project_id = ANY(" + ids + "::bigint[])"
+	in := "COALESCE(" + alias + ".project_id = ANY(" + ids + "::bigint[]), false)"
 	none := alias + ".project_id IS NULL AND " + alias + ".owner = " + account + "::text"
 
 	if w.viewer.Role != task.Owner {

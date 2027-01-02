@@ -141,3 +141,32 @@ func (w work) subtasks(ctx context.Context, number int64, out *[]task.Brief) err
 		ORDER BY x.closed_at IS NOT NULL, x.ord, x.number`,
 		number, w.tree.ids(), w.viewer.Account)
 }
+
+// hiddenOpenSubtask refuses to close a task that has an open subtask that
+// the viewer cannot see. The count of the viewer is zero, so it needs the
+// other check. The message does not name the subtask.
+func (w work) hiddenOpenSubtask(ctx context.Context, t trow) error {
+	if w.viewer.Role == task.Owner {
+		return nil
+	}
+
+	var n int
+
+	err := w.QueryRow(ctx, `
+		SELECT count(*) FROM tasks.items
+		WHERE parent = $1 AND closed_at IS NULL AND owner = $2`,
+		t.Number, w.viewer.Account).Scan(&n)
+	if err != nil {
+		return fmt.Errorf("count the open subtasks: %w", err)
+	}
+
+	if n == 0 {
+		return nil
+	}
+
+	return &task.Error{
+		Kind:    task.Conflict,
+		Message: t.ID + " has an open subtask that you cannot see",
+		Hint:    "Ask the user to finish, drop or move it",
+	}
+}
