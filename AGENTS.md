@@ -4,12 +4,10 @@ The tracker of the user and the agents at `tasks.mklv.tech`. The model and the
 access rules are in [docs/adr](docs/adr/). The API is in
 [README.md](README.md).
 
-The ADRs describe the model that the tracker moves to: dockets, tiers, tasks
-and contexts. The code still has the first model: items, milestones and
-personal tokens for the API. The page uses the login service. The rules below and the
-README describe the code. "State of the build" in [ADR
-0001](docs/adr/0001-one-tracker-for-a-person-and-the-agents.md) says what is
-built.
+The code has the model of the ADRs: dockets, tiers, initiatives and tasks, with
+subtasks at any depth and tasks without a project. Contexts and the Next screen are not
+built. The rules below and the README describe the code. "State of the build" in [ADR
+0001](docs/adr/0001-one-tracker-for-a-person-and-the-agents.md) says what is built.
 
 ## Validation
 
@@ -42,18 +40,22 @@ generated file.
   without a project is visible to an agent only if its source is `agent`: the
   words of the user stay private. An initiative is visible to an agent only if
   its focus project is (`w.seenInitiative`). Add each new route to
-  `TestAPrivateItemDoesNotExist` or `TestNoAnswerNamesAPrivateItem`.
+  `TestAPrivateTaskDoesNotExist` or `TestNoAnswerNamesAPrivateTask`.
 - **Three answers can still show that something exists.** A path that a private
   project has is "not available" to an agent. An agent cannot move or archive
-  a project with a private project below it. The item numbers have gaps.
-- **A private item cannot block an item that agents see.** The agent would
-  not see why the item waits. Set the item to `waiting`. Run each edit that
+  a project with a private project below it. The task numbers have gaps.
+- **A private task cannot block a task that agents see.** The agent would
+  not see why the task waits. Set the task to `waiting`. Run each edit that
   can hide an open blocker in `keepBlockers`.
 - **A subtask is where its top task is, at any depth.** `Store.EditTask` keeps the
   project and the docket of all the tasks below equal, so an agent sees all or
   none. Do not write `project_id`, `docket_id` or `parent` another way.
+- **A tier is one of three things.** A task has its own tier, or it follows its nearest
+  parent, or its initiative, or it is in the Reserve. `store/order.go` computes the order in
+  Go from one graph. Each write that changes a tier, an order or a parent ends with
+  `checkDockets`. Closing a tier and a change of `tiers` are owner only.
 - **The words of the user stay.** The agent token cannot change the title or
-  the body of an item with the source `user`.
+  the body of a task with the source `user`.
 - **Notes are append only.** Do not add a route that changes or removes one.
 - **Each write takes one lock.** `Store.write` runs the writes one at a time,
   so a claim and a check for a cycle stay true. Do not write outside it.

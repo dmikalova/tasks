@@ -82,13 +82,16 @@ in the browser, and the choice of a task at random in a priority group.
 
 ## State of the build
 
-The code of 2027-01-02 has the model of the first text: items, one level of subtasks, milestones
-and priorities. The page only shows data.
+The code of 2027-01-02 has the model of this text: dockets, tiers, initiatives, tasks with
+subtasks at any depth, and tasks without a project. The server moves the rows of the first model
+when it starts. Contexts, the Next screen and the edits on the page are not built. The page only
+shows data. The columns `milestone` and `priority` and the table `milestones` stay in the database,
+unused, until the step that drops them.
 
 The steps of [ADR 0002](0002-login-accounts-and-tokens-with-a-scope.md) are complete:
 
 - The page uses the session of login.mklv.tech and the role `tasks-user`.
-- Each project and item has an owner, the account of the login service. The store shows only the
+- Each project and task has an owner, the account of the login service. The store shows only the
   rows of the account of the token or the session.
 - The API and the CLI accept only a personal token with a scope. The two fixed tokens are gone.
 - The login service exports and deletes the data of an account at `/internal/users/{id}`.

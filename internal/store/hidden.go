@@ -10,7 +10,7 @@ import (
 )
 
 // pair is a task with one of its blockers.
-type pair struct{ item, blocker int64 }
+type pair struct{ blocked, blocker int64 }
 
 // hiddenBlockers returns the open blockers that agents do not see, of the tasks
 // that agents see. An agent does not know about them, so it would start the
@@ -33,7 +33,7 @@ func (w work) hiddenBlockers(ctx context.Context) (map[pair]bool, error) {
 
 	var p pair
 
-	_, err = pgx.ForEachRow(rows, []any{&p.item, &p.blocker}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&p.blocked, &p.blocker}, func() error {
 		out[p] = true
 
 		return nil
@@ -80,12 +80,12 @@ func (w work) keepBlockers(ctx context.Context, change func() error) error {
 }
 
 func hiddenError(p pair) error {
-	item, blocker := task.ID(p.item), task.ID(p.blocker)
+	blocked, blocker := task.ID(p.blocked), task.ID(p.blocker)
 
 	return &task.Error{
 		Kind:    task.Conflict,
-		Message: blocker + " blocks " + item + ", and agents would see only " + item,
-		Hint:    "Unblock it first: tasks unblock " + item + " --by " + blocker,
+		Message: blocker + " blocks " + blocked + ", and agents would see only " + blocked,
+		Hint:    "Unblock it first: tasks unblock " + blocked + " --by " + blocker,
 	}
 }
 

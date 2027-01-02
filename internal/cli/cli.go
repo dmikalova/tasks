@@ -155,7 +155,7 @@ func (c *command) flags(r *run) (*flags, func(*run, []string) error) {
 }
 
 // parse reads the flags before, between and after the arguments. Every word
-// after "--" is an argument, and so is a text such as "- a list item".
+// after "--" is an argument, and so is a text such as "- a list entry".
 func parse(f *flags, args []string) ([]string, error) {
 	var out []string
 

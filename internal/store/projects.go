@@ -45,7 +45,7 @@ func (s *Store) Projects(
 
 type count struct{ open, done int }
 
-// counts returns the open and the done items of each visible project.
+// counts returns the open and the done tasks of each visible project.
 func (w work) counts(ctx context.Context) (map[int64]count, error) {
 	rows, err := w.Query(ctx, `
 		SELECT project_id,
@@ -53,7 +53,7 @@ func (w work) counts(ctx context.Context) (map[int64]count, error) {
 		       count(*) FILTER (WHERE status = 'done')
 		FROM tasks.items WHERE project_id = ANY($1::bigint[]) GROUP BY project_id`, w.tree.ids())
 	if err != nil {
-		return nil, fmt.Errorf("count the items: %w", err)
+		return nil, fmt.Errorf("count the tasks: %w", err)
 	}
 
 	out := map[int64]count{}
@@ -69,7 +69,7 @@ func (w work) counts(ctx context.Context) (map[int64]count, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("count the items: %w", err)
+		return nil, fmt.Errorf("count the tasks: %w", err)
 	}
 
 	return out, nil

@@ -223,7 +223,7 @@ func TestStatusTimes(t *testing.T) {
 	it := f.add(task.NewTask{})
 
 	if it.StartedAt != nil || it.ClosedAt != nil || it.Status != task.StatusIdea {
-		t.Fatalf("a new item is %+v", it)
+		t.Fatalf("a new task is %+v", it)
 	}
 
 	set := func(s string) task.Task {
@@ -234,7 +234,7 @@ func TestStatusTimes(t *testing.T) {
 
 	started := set(task.StatusActive).StartedAt
 	if started == nil {
-		t.Fatal("an active item has no start")
+		t.Fatal("an active task has no start")
 	}
 
 	set(task.StatusWaiting)
@@ -245,7 +245,7 @@ func TestStatusTimes(t *testing.T) {
 
 	done := set(task.StatusDone)
 	if done.ClosedAt == nil {
-		t.Fatal("a done item has no close time")
+		t.Fatal("a done task has no close time")
 	}
 
 	if d := set(task.StatusDropped); d.ClosedAt == nil || !d.ClosedAt.Equal(*done.ClosedAt) {
@@ -253,7 +253,7 @@ func TestStatusTimes(t *testing.T) {
 	}
 
 	if set(task.StatusReady).ClosedAt != nil {
-		t.Error("an open item has a close time")
+		t.Error("an open task has a close time")
 	}
 }
 
@@ -314,8 +314,8 @@ func TestBlockers(t *testing.T) {
 	ctx := t.Context()
 	a, b, c := f.add(task.NewTask{}), f.add(task.NewTask{}), f.add(task.NewTask{})
 
-	block := func(item, by task.Task) error {
-		_, err := f.Block(ctx, f.agent, item.Number, by.Number)
+	block := func(blocked, by task.Task) error {
+		_, err := f.Block(ctx, f.agent, blocked.Number, by.Number)
 
 		return err
 	}
@@ -534,10 +534,10 @@ func TestAnOpenBlockerStaysVisible(t *testing.T) {
 	f.project(f.agent, f.top+"/a")
 	f.project(f.agent, f.top+"/a/b")
 
-	item := f.add(task.NewTask{})
+	blocked := f.add(task.NewTask{})
 	by := f.add(task.NewTask{Project: f.top + "/a/b"})
 
-	if _, err := f.Block(ctx, f.agent, item.Number, by.Number); err != nil {
+	if _, err := f.Block(ctx, f.agent, blocked.Number, by.Number); err != nil {
 		t.Fatal(err)
 	}
 
@@ -562,12 +562,12 @@ func TestAnOpenBlockerStaysVisible(t *testing.T) {
 
 	for name, f := range hide {
 		e := want(t, f(), task.Conflict)
-		if !strings.Contains(e.Hint, "tasks unblock "+item.ID+" --by "+by.ID) {
+		if !strings.Contains(e.Hint, "tasks unblock "+blocked.ID+" --by "+by.ID) {
 			t.Errorf("%s: the hint is %q", name, e.Hint)
 		}
 	}
 
-	d, err := f.Task(ctx, f.agent, item.Number)
+	d, err := f.Task(ctx, f.agent, blocked.Number)
 	if err != nil || len(d.OpenBlockers) != 1 || d.BlockedBy[0].Project != f.top+"/a/b" {
 		t.Fatalf("a refused change left %+v, %v", d, err)
 	}
@@ -584,7 +584,7 @@ func TestAnOpenBlockerStaysVisible(t *testing.T) {
 
 	want(t, edit(task.Patch{Status: task.Some(task.StatusReady)}), task.Conflict)
 
-	if _, err := f.Unblock(ctx, f.user, item.Number, by.Number); err != nil {
+	if _, err := f.Unblock(ctx, f.user, blocked.Number, by.Number); err != nil {
 		t.Fatal(err)
 	}
 
@@ -622,7 +622,7 @@ func TestRestoreBelowAnArchivedProject(t *testing.T) {
 
 	_, err := f.AddTask(t.Context(), f.agent, task.NewTask{Project: below, Title: "x"})
 	if e := want(t, err, task.Conflict); !strings.Contains(e.Hint, restore) {
-		t.Errorf("the hint of the new item is %q", e.Hint)
+		t.Errorf("the hint of the new task is %q", e.Hint)
 	}
 
 	if err := errors.Join(set(f.top+"/a", false), set(below, false)); err != nil {

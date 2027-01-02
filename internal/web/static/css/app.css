@@ -54,7 +54,7 @@ h3 {
 .count,
 .where,
 .id,
-.priority,
+.tier,
 .crumbs {
   color: var(--on-surface-variant);
 }
@@ -64,7 +64,7 @@ h3 {
 }
 
 .count,
-.priority {
+.tier {
   font-size: 0.85rem;
   font-weight: 400;
   font-variant-numeric: tabular-nums;

@@ -149,7 +149,7 @@ func (w work) refs(ctx context.Context, number int64, out *[]task.Ref) error {
 }
 
 // PutCost sets the total of a thread and a model, and returns the totals of
-// the item.
+// the task.
 func (s *Store) PutCost(
 	ctx context.Context,
 	v task.Viewer,
@@ -226,8 +226,8 @@ func (s *Store) Block(
 	v task.Viewer,
 	number, blocker int64,
 ) (task.Task, error) {
-	return s.link(ctx, v, number, blocker, func(w work, item, by trow) error {
-		if err := w.mayBlock(ctx, item, by); err != nil {
+	return s.link(ctx, v, number, blocker, func(w work, blocked, by trow) error {
+		if err := w.mayBlock(ctx, blocked, by); err != nil {
 			return err
 		}
 
@@ -258,12 +258,12 @@ func (s *Store) link(
 	ctx context.Context,
 	v task.Viewer,
 	number, blocker int64,
-	change func(w work, item, by trow) error,
+	change func(w work, blocked, by trow) error,
 ) (task.Task, error) {
 	var out task.Task
 
 	err := s.write(ctx, v, func(w work) error {
-		item, err := w.task(ctx, number)
+		blocked, err := w.task(ctx, number)
 		if err != nil {
 			return err
 		}
@@ -273,7 +273,7 @@ func (s *Store) link(
 			return err
 		}
 
-		if err := change(w, item, by); err != nil {
+		if err := change(w, blocked, by); err != nil {
 			return err
 		}
 
@@ -302,11 +302,11 @@ func (w work) hiddenFromAgents(t trow) bool {
 
 // mayBlock refuses a blocker that would make a cycle, one that is above the
 // task, or one that an agent cannot see on a task that it can.
-func (w work) mayBlock(ctx context.Context, item, by trow) error {
-	if item.Number == by.Number {
+func (w work) mayBlock(ctx context.Context, blocked, by trow) error {
+	if blocked.Number == by.Number {
 		return &task.Error{
 			Kind:    task.Invalid,
-			Message: item.ID + " cannot block itself",
+			Message: blocked.ID + " cannot block itself",
 			Hint:    "Give another task with --by",
 		}
 	}
@@ -321,20 +321,20 @@ func (w work) mayBlock(ctx context.Context, item, by trow) error {
 			WHERE t.parent IS NOT NULL
 		)
 		SELECT EXISTS (SELECT FROM up WHERE number = $2::bigint)`,
-		item.Number, by.Number).Scan(&above)
+		blocked.Number, by.Number).Scan(&above)
 	if err != nil {
 		return fmt.Errorf("read the parents: %w", err)
 	}
 
 	if above {
-		return parentBlocks(item.ID, by.ID)
+		return parentBlocks(blocked.ID, by.ID)
 	}
 
-	if w.hiddenFromAgents(by) && !w.hiddenFromAgents(item) {
+	if w.hiddenFromAgents(by) && !w.hiddenFromAgents(blocked) {
 		return &task.Error{
 			Kind:    task.Invalid,
-			Message: "the private task " + by.ID + " cannot block " + item.ID + ", which agents see",
-			Hint:    "Agents would not see the blocker. Set the task to waiting: tasks edit " + item.ID + " --status waiting",
+			Message: "the private task " + by.ID + " cannot block " + blocked.ID + ", which agents see",
+			Hint:    "Agents would not see the blocker. Set the task to waiting: tasks edit " + blocked.ID + " --status waiting",
 		}
 	}
 
@@ -349,7 +349,7 @@ func (w work) mayBlock(ctx context.Context, item, by trow) error {
 			JOIN tasks.items x ON x.number = b.blocker AND `+w.seen("x", "$3", "$4")+`
 		)
 		SELECT EXISTS (SELECT FROM up WHERE number = $2::bigint)`,
-		by.Number, item.Number, w.tree.ids(), w.viewer.Account).Scan(&cycle)
+		by.Number, blocked.Number, w.tree.ids(), w.viewer.Account).Scan(&cycle)
 	if err != nil {
 		return fmt.Errorf("look for a cycle: %w", err)
 	}
@@ -357,7 +357,7 @@ func (w work) mayBlock(ctx context.Context, item, by trow) error {
 	if cycle {
 		return &task.Error{
 			Kind:    task.Conflict,
-			Message: item.ID + " already blocks " + by.ID + ", so this would make a cycle",
+			Message: blocked.ID + " already blocks " + by.ID + ", so this would make a cycle",
 			Hint:    "Read the blockers with: tasks show " + by.ID,
 		}
 	}
