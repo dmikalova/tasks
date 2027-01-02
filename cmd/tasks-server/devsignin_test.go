@@ -6,6 +6,7 @@ import (
 	"context"
 	"flag"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/dmikalova/tasks/internal/server"
@@ -44,7 +45,7 @@ func TestDevSignInFlag(t *testing.T) {
 	st := &seedStore{}
 	opts := server.Options{Store: st}
 
-	if err := devSignIn(t.Context(), &opts, slog.Default()); err != nil {
+	if err := devSignIn(t.Context(), &opts, local, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -58,7 +59,7 @@ func TestDevSignInFlag(t *testing.T) {
 
 	t.Cleanup(func() { _ = flag.Set("dev-sign-in", "false") })
 
-	if err := devSignIn(t.Context(), &opts, slog.Default()); err != nil {
+	if err := devSignIn(t.Context(), &opts, local, slog.Default()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -74,5 +75,45 @@ func TestDevSignInFlag(t *testing.T) {
 	n := len(st.tasks)
 	if err := seed(t.Context(), st); err != nil || len(st.tasks) != n {
 		t.Errorf("seeded a store that has tasks: %v, %d tasks", err, len(st.tasks))
+	}
+}
+
+const local = "postgres://postgres:pw@127.0.0.1:55432/app?sslmode=disable"
+
+// TestDevSignInOnlyLocalDatabase: a database that is not on this machine makes
+// the hook fail before it writes anything.
+func TestDevSignInOnlyLocalDatabase(t *testing.T) {
+	if err := flag.Set("dev-sign-in", "true"); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = flag.Set("dev-sign-in", "false") })
+
+	for url, ok := range map[string]bool{
+		local:                            true,
+		"postgres://u:pw@localhost/app":  true,
+		"postgres://u:pw@[::1]:5432/app": true,
+		"postgres://u:pw@/app?host=/var/run/postgresql":         true,
+		"postgres://u:pw@db.example.supabase.com:6543/postgres": false,
+		"postgres://u:pw@10.0.0.5/app":                          false,
+		"postgres://u:pw@localhost.evil.example/app":            false,
+		"postgres://u:pw@localhost,db.example.com/app":          false,
+		"host=db.example.com user=u password=pw dbname=app":     false,
+		"not a url \x00": false,
+		"postgres://u:pw@127.0.0.1/app?host=db.example.com": false,
+	} {
+		st := &seedStore{}
+		opts := server.Options{Store: st}
+		err := devSignIn(t.Context(), &opts, url, slog.Default())
+
+		if (err == nil) != ok {
+			t.Errorf("%q: error = %v, want ok = %v", url, err, ok)
+		}
+
+		if err != nil &&
+			(len(st.tasks) > 0 || opts.DevSignIn != nil || strings.Contains(err.Error(), "pw")) {
+			t.Errorf("%q: refused, but wrote %d tasks, set the handler, or leaked: %v",
+				url, len(st.tasks), err)
+		}
 	}
 }

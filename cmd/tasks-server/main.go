@@ -35,7 +35,7 @@ func main() {
 
 // devSignIn is set by devsignin.go, which only a build with the tag
 // devsignin has.
-var devSignIn func(context.Context, *server.Options, *slog.Logger) error
+var devSignIn func(ctx context.Context, opts *server.Options, databaseURL string, log *slog.Logger) error
 
 func run() error {
 	secrets := flag.String("secrets", config.DefaultSecretsPath, "the mounted config secret")
@@ -76,7 +76,7 @@ func run() error {
 	}
 
 	if devSignIn != nil {
-		if err := devSignIn(ctx, &opts, log); err != nil {
+		if err := devSignIn(ctx, &opts, cfg.DatabaseURL, log); err != nil {
 			return fmt.Errorf("set up the test sign-in: %w", err)
 		}
 	}

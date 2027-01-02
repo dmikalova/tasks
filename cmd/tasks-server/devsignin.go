@@ -4,11 +4,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"log/slog"
+	"strings"
 
 	"github.com/dmikalova/login/client"
 	"github.com/dmikalova/login/client/clienttest"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/dmikalova/tasks/internal/server"
 	"github.com/dmikalova/tasks/internal/task"
@@ -23,9 +26,17 @@ func init() {
 		"serve /dev/sign-in, which signs a test person in, and add sample tasks, for local work",
 	)
 
-	devSignIn = func(ctx context.Context, opts *server.Options, log *slog.Logger) error {
+	devSignIn = func(
+		ctx context.Context, opts *server.Options, databaseURL string, log *slog.Logger,
+	) error {
 		if !*on {
 			return nil
+		}
+
+		// The sample tasks go into the database, so only a local one may
+		// have them. Check before anything is written.
+		if err := requireLocal(databaseURL); err != nil {
+			return err
 		}
 
 		s, err := clienttest.New(clienttest.Config{Domain: client.MklvTech})
@@ -74,6 +85,31 @@ func seed(ctx context.Context, st server.Store) error {
 	} {
 		if _, err := st.AddTask(ctx, who, t); err != nil {
 			return err
+		}
+	}
+
+	return nil
+}
+
+// requireLocal fails unless every host of the database URL is this machine:
+// localhost, 127.0.0.1, ::1 or a unix socket. The error never shows the URL,
+// which has the password.
+func requireLocal(databaseURL string) error {
+	cfg, err := pgconn.ParseConfig(databaseURL)
+	if err != nil {
+		return errors.New("-dev-sign-in: the database URL is not valid")
+	}
+
+	hosts := []string{cfg.Host}
+	for _, f := range cfg.Fallbacks {
+		hosts = append(hosts, f.Host)
+	}
+
+	for _, h := range hosts {
+		if h != "localhost" && h != "127.0.0.1" && h != "::1" && !strings.HasPrefix(h, "/") {
+			return errors.New("-dev-sign-in adds sample tasks, so it runs only against a " +
+				"database on this machine (localhost, 127.0.0.1, ::1 or a unix socket): " +
+				"use mage dev or mage ui:check")
 		}
 	}
 
