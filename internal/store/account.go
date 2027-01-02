@@ -16,8 +16,6 @@ var exportQueries = []struct{ name, query string }{
 	{"projects", `SELECT to_jsonb(t) FROM tasks.projects t WHERE t.owner = $1 ORDER BY t.id`},
 	{"initiatives", `SELECT to_jsonb(t) FROM tasks.initiatives t WHERE t.owner = $1 ORDER BY t.id`},
 	{"items", `SELECT to_jsonb(t) FROM tasks.items t WHERE t.owner = $1 ORDER BY t.number`},
-	{"milestones", `SELECT to_jsonb(t) FROM tasks.milestones t
-		JOIN tasks.projects p ON p.id = t.project_id WHERE p.owner = $1 ORDER BY t.project_id, t.number`},
 	{"notes", `SELECT to_jsonb(t) FROM tasks.item_notes t
 		JOIN tasks.items i ON i.number = t.item WHERE i.owner = $1 ORDER BY t.id`},
 	{"refs", `SELECT to_jsonb(t) FROM tasks.item_refs t
