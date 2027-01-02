@@ -56,10 +56,8 @@ func run() error {
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
 		Handler: server.New(server.Options{
-			Store:      db,
-			AgentToken: cfg.AgentToken,
-			OwnerToken: cfg.OwnerToken,
-			Logger:     log,
+			Store:  db,
+			Logger: log,
 		}),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,

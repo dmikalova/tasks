@@ -75,3 +75,22 @@ func TestTheAPIRefusesAnotherAccessToken(t *testing.T) {
 		})
 	}
 }
+
+// signed makes an access token of an account with a scope, with no *testing.T.
+func signed(account, scope string) string {
+	now := time.Now()
+
+	token, err := client.SignScoped(loginKey, "k1", &client.ScopedClaims{
+		Issuer:   client.MklvTech.LoginURL(),
+		Audience: client.MklvTech.ScopedAudience(),
+		Subject:  account,
+		IssuedAt: now.Unix(),
+		Expires:  now.Add(24 * time.Hour).Unix(),
+		Scope:    scope,
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	return token
+}

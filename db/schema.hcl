@@ -15,6 +15,13 @@ table "projects" {
     }
   }
 
+  // The account of the login service that owns the row (docs/adr/0002). NULL only
+  // for a row that nobody has claimed yet.
+  column "owner" {
+    type = text
+    null = true
+  }
+
   column "parent_id" {
     type = bigint
     null = true
@@ -87,7 +94,7 @@ table "projects" {
   // index.
   index "projects_top_slug" {
     unique  = true
-    columns = [column.slug]
+    columns = [column.owner, column.slug]
     where   = "parent_id IS NULL"
   }
 
@@ -176,6 +183,12 @@ table "items" {
   column "title" {
     type = text
     null = false
+  }
+
+  // The account that owns the item, as on its project.
+  column "owner" {
+    type = text
+    null = true
   }
 
   column "body" {

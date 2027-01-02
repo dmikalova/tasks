@@ -21,9 +21,13 @@ import (
 
 const (
 	databaseEnv = "TASKS_TEST_DATABASE_URL"
+)
 
-	agentToken = "agent-token-for-the-tests"
-	ownerToken = "owner-token-for-the-tests"
+// The tokens of the account u1 of the tests, and of a second account.
+var (
+	agentToken  = signed("u1", client.ScopeTasksAgents)
+	ownerToken  = signed("u1", client.ScopeTasks)
+	secondToken = signed("u2", client.ScopeTasks)
 )
 
 func TestMain(m *testing.M) {
@@ -59,11 +63,9 @@ func newSite(t *testing.T) *site {
 
 	s := &site{t: t, log: &strings.Builder{}, top: "s-" + strings.ToLower(rand.Text())}
 	s.server = newServer(Options{
-		Store:      db,
-		AgentToken: agentToken,
-		OwnerToken: ownerToken,
-		LoginKeys:  client.StaticKeys{"k1": loginPublic},
-		Logger:     slog.New(slog.NewTextHandler(s.log, nil)),
+		Store:     db,
+		LoginKeys: client.StaticKeys{"k1": loginPublic},
+		Logger:    slog.New(slog.NewTextHandler(s.log, nil)),
 	})
 	s.handler = s.server.handler()
 	s.must(agentToken, "POST /api/projects", `{"path":"`+s.top+`"}`)

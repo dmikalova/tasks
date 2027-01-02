@@ -13,8 +13,10 @@ The page uses the accounts of the
 login service has the role. An admin gives it to another user on the admin
 hub, and it has an effect after 15 minutes at most.
 
-**Caution:** the rows have no owner. Each user with the role sees all the data,
-also the private projects.
+Each project and task has an owner: the account of the login service. A user or a
+token sees only the rows of its own account. The login service calls
+`GET /internal/users/{id}/export` and `DELETE /internal/users/{id}` with a Google ID
+token, so the export and the delete of the account cover this site.
 
 - The server checks the session offline with the public keys of the login
   service. It needs no secret for this.
@@ -32,7 +34,7 @@ go install github.com/dmikalova/tasks/cmd/tasks@latest
 
 | Variable           | Use                                                         |
 | ------------------ | ----------------------------------------------------------- |
-| `TASKS_TOKEN`      | A personal token, or a fixed token                          |
+| `TASKS_TOKEN`      | A personal token                                            |
 | `TASKS_TOKEN_FILE` | A file with the token, if `TASKS_TOKEN` is not set          |
 | `TASKS_URL`        | The service. The default is `https://tasks.mklv.tech`       |
 | `TASKS_LOGIN_URL`  | The login service. The default is `https://login.mklv.tech` |
@@ -59,7 +61,7 @@ error, 2 for a wrong command line, and 3 if `--if` does not match the status.
 ## The API
 
 Each request has the header `Authorization: Bearer TOKEN`. TOKEN is an access
-token with a scope or a fixed token. The API does not accept a personal token:
+token with a scope. The API does not accept a personal token:
 trade it first, as the
 [login service](https://github.com/dmikalova/login#personal-tokens) tells. A body is one JSON
 object. An unknown field is an error. An error is `{"error", "hint"}`. The
@@ -101,13 +103,12 @@ hint tells the next step.
 ## Settings of the server
 
 The server reads the mounted secret `/secrets/config.json`. An environment
-variable wins over it. The server does not start without all three values.
+variable wins over it. The server does not start without the database.
 
-| Key in the secret          | Environment variable | Use                                                      |
-| -------------------------- | -------------------- | -------------------------------------------------------- |
-| `DATABASE_URL_TRANSACTION` | `TASKS_DATABASE_URL` | The transaction pooler of Supabase                       |
-| `TASKS_AGENT_TOKEN`        | `TASKS_AGENT_TOKEN`  | The token of the agents, 24 characters or more           |
-| `TASKS_OWNER_TOKEN`        | `TASKS_OWNER_TOKEN`  | The token of the user for the API, 24 characters or more |
+| Key in the secret          | Environment variable   | Use                                                   |
+| -------------------------- | ---------------------- | ----------------------------------------------------- |
+| `DATABASE_URL_TRANSACTION` | `TASKS_DATABASE_URL`   | The transaction pooler of Supabase                    |
+|                            | `ACCOUNT_DATA_CALLERS` | Emails of the login service accounts, with commas     |
 
 CI also reads `DATABASE_URL_SESSION` from the secret to apply `db/schema.hcl`.
 `PORT` sets the port. The default is 8080.

@@ -18,21 +18,20 @@ const DefaultSecretsPath = "/secrets/config.json"
 
 // The keys of the secret, and the environment variables that win over them.
 const (
-	DatabaseKey   = "DATABASE_URL_TRANSACTION"
-	DatabaseEnv   = "TASKS_DATABASE_URL"
-	AgentTokenKey = "TASKS_AGENT_TOKEN"
-	OwnerTokenKey = "TASKS_OWNER_TOKEN"
+	DatabaseKey = "DATABASE_URL_TRANSACTION"
+	DatabaseEnv = "TASKS_DATABASE_URL"
+	// AccountDataCallersEnv lists the service account emails that may call the
+	// account data endpoints: the login service. Empty turns every call away.
+	AccountDataCallersEnv = "ACCOUNT_DATA_CALLERS"
 )
-
-// minToken is the shortest token that the server takes.
-const minToken = 24
 
 // Config is the settings of the server.
 type Config struct {
 	DatabaseURL string
-	AgentToken  string
-	OwnerToken  string
-	Port        string
+	// AccountDataCallers are the service accounts that may export and delete
+	// the data of an account.
+	AccountDataCallers []string
+	Port               string
 }
 
 // Load reads the secret at path and the environment. Without the file, every
@@ -63,10 +62,9 @@ func Load(path string) (Config, error) {
 	}
 
 	c := Config{
-		DatabaseURL: get(DatabaseKey, DatabaseEnv),
-		AgentToken:  get(AgentTokenKey, AgentTokenKey),
-		OwnerToken:  get(OwnerTokenKey, OwnerTokenKey),
-		Port:        os.Getenv("PORT"),
+		DatabaseURL:        get(DatabaseKey, DatabaseEnv),
+		AccountDataCallers: callers(os.Getenv(AccountDataCallersEnv)),
+		Port:               os.Getenv("PORT"),
 	}
 	if c.Port == "" {
 		c.Port = "8080"
@@ -75,28 +73,23 @@ func Load(path string) (Config, error) {
 	return c, c.validate()
 }
 
-func (c Config) validate() error {
-	var errs []error
+// callers splits a comma separated list of emails.
+func callers(list string) []string {
+	var out []string
 
-	if c.DatabaseURL == "" {
-		errs = append(
-			errs,
-			fmt.Errorf("no database: set %s in the secret, or %s", DatabaseKey, DatabaseEnv),
-		)
-	}
-
-	for _, t := range []struct{ name, value string }{
-		{AgentTokenKey, c.AgentToken},
-		{OwnerTokenKey, c.OwnerToken},
-	} {
-		if len(t.value) < minToken {
-			errs = append(errs, fmt.Errorf("%s must have %d characters or more", t.name, minToken))
+	for s := range strings.SplitSeq(list, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
 		}
 	}
 
-	if c.AgentToken != "" && c.AgentToken == c.OwnerToken {
-		errs = append(errs, errors.New("the two tokens must be different"))
+	return out
+}
+
+func (c Config) validate() error {
+	if c.DatabaseURL == "" {
+		return fmt.Errorf("no database: set %s in the secret, or %s", DatabaseKey, DatabaseEnv)
 	}
 
-	return errors.Join(errs...)
+	return nil
 }

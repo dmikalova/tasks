@@ -3,13 +3,9 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-)
-
-const (
-	agent = "agent-token-for-the-tests"
-	owner = "owner-token-for-the-tests"
 )
 
 func write(t *testing.T, text string) string {
@@ -26,13 +22,12 @@ func write(t *testing.T, text string) string {
 func noEnv(t *testing.T) {
 	t.Helper()
 
-	for _, env := range []string{DatabaseEnv, AgentTokenKey, OwnerTokenKey, "PORT"} {
+	for _, env := range []string{DatabaseEnv, AccountDataCallersEnv, "PORT"} {
 		t.Setenv(env, "")
 	}
 }
 
-const full = `{"DATABASE_URL_TRANSACTION":"postgres://secret","DATABASE_URL_SESSION":"x","CHECKS":[1],
-	"TASKS_AGENT_TOKEN":"` + agent + `","TASKS_OWNER_TOKEN":"` + owner + `\n"}`
+const full = `{"DATABASE_URL_TRANSACTION":"postgres://secret","DATABASE_URL_SESSION":"x","CHECKS":[1]}`
 
 func TestLoad(t *testing.T) {
 	noEnv(t)
@@ -42,14 +37,20 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := (Config{"postgres://secret", agent, owner, "8080"}); c != want {
+	if c.DatabaseURL != "postgres://secret" || c.Port != "8080" || c.AccountDataCallers != nil {
 		t.Errorf("the settings are %+v", c)
 	}
 
 	t.Setenv(DatabaseEnv, "postgres://local")
+	t.Setenv(AccountDataCallersEnv, " a@x.test, ,b@x.test")
 
-	if c, err := Load(write(t, full)); err != nil || c.DatabaseURL != "postgres://local" {
+	c, err = Load(write(t, full))
+	if err != nil || c.DatabaseURL != "postgres://local" {
 		t.Errorf("the environment does not win: %+v, %v", c, err)
+	}
+
+	if !slices.Equal(c.AccountDataCallers, []string{"a@x.test", "b@x.test"}) {
+		t.Errorf("the callers are %q", c.AccountDataCallers)
 	}
 }
 
@@ -57,12 +58,8 @@ func TestLoadRefuses(t *testing.T) {
 	noEnv(t)
 
 	for name, tc := range map[string]struct{ secret, want string }{
-		"nothing":     {`{}`, DatabaseKey},
-		"no agent":    {strings.Replace(full, AgentTokenKey, "X", 1), AgentTokenKey},
-		"no owner":    {strings.Replace(full, OwnerTokenKey, "X", 1), OwnerTokenKey},
-		"short owner": {strings.Replace(full, owner, "secret", 1), OwnerTokenKey},
-		"same tokens": {strings.Replace(full, owner, agent, 1), "different"},
-		"not JSON":    {`secret`, "not a JSON object"},
+		"nothing":  {`{}`, DatabaseKey},
+		"not JSON": {`secret`, "not a JSON object"},
 	} {
 		_, err := Load(write(t, tc.secret))
 		if err == nil || !strings.Contains(err.Error(), tc.want) ||

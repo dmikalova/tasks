@@ -318,7 +318,7 @@ func (s *Store) AddItem(ctx context.Context, v task.Viewer, req task.NewItem) (t
 	}
 
 	if req.Source == "" {
-		req.Source = string(v)
+		req.Source = string(v.Role)
 	}
 
 	err := s.write(ctx, v, func(w work) error {
@@ -334,16 +334,28 @@ func (s *Store) AddItem(ctx context.Context, v task.Viewer, req task.NewItem) (t
 
 		var number int64
 
-		err = w.QueryRow(ctx, `
+		err = w.QueryRow(
+			ctx,
+			`
 			INSERT INTO tasks.items
 				(project_id, title, body, milestone, status, priority, source, started_at, closed_at,
-				 parent)
+				 parent, owner)
 			VALUES ($1, $2, $3, $4::integer, $5, $6, $7,
 				CASE WHEN $8::boolean THEN now() END,
-				CASE WHEN $9::boolean THEN now() END, $10::bigint)
+				CASE WHEN $9::boolean THEN now() END, $10::bigint, $11)
 			RETURNING number`,
-			n.id, req.Title, req.Body, req.Milestone, req.Status, req.Priority, req.Source,
-			req.Status == task.StatusActive, task.Closed(req.Status), parent).Scan(&number)
+			n.id,
+			req.Title,
+			req.Body,
+			req.Milestone,
+			req.Status,
+			req.Priority,
+			req.Source,
+			req.Status == task.StatusActive,
+			task.Closed(req.Status),
+			parent,
+			v.Account,
+		).Scan(&number)
 		if err != nil {
 			return fmt.Errorf("add the item: %w", err)
 		}
@@ -408,7 +420,7 @@ func (s *Store) EditItem(
 			}
 		}
 
-		if v != task.Owner {
+		if v.Role != task.Owner {
 			if err := agentMayEdit(old, p); err != nil {
 				return err
 			}

@@ -113,7 +113,7 @@ func (s *Store) AddProject(
 		return out, err
 	}
 
-	if v != task.Owner && req.Visibility == task.Private {
+	if v.Role != task.Owner && req.Visibility == task.Private {
 		return out, visibilityError()
 	}
 
@@ -142,9 +142,10 @@ func (s *Store) AddProject(
 		}
 
 		_, err = w.Exec(ctx, `
-			INSERT INTO tasks.projects (parent_id, slug, name, description, priority, visibility)
-			VALUES ($1::bigint, $2, $3, $4, $5, $6)`,
-			parent.ref(), slug, req.Name, req.Description, req.Priority, req.Visibility)
+			INSERT INTO tasks.projects
+				(parent_id, slug, name, description, priority, visibility, owner)
+			VALUES ($1::bigint, $2, $3, $4, $5, $6, $7)`,
+			parent.ref(), slug, req.Name, req.Description, req.Priority, req.Visibility, v.Account)
 		if err != nil {
 			return pathError(err, req.Path)
 		}
@@ -176,7 +177,7 @@ func (n *node) ref() *int64 {
 }
 
 func defaultVisibility(v task.Viewer, parent *node) string {
-	if parent.private || (parent.id == 0 && v == task.Owner) {
+	if parent.private || (parent.id == 0 && v.Role == task.Owner) {
 		return task.Private
 	}
 
@@ -252,7 +253,7 @@ func (s *Store) EditProject(
 
 		parentPath, slug := split(target)
 
-		if v != task.Owner {
+		if v.Role != task.Owner {
 			if err := agentMayEditProject(n, target, p); err != nil {
 				return err
 			}

@@ -58,7 +58,7 @@ type tree struct {
 func loadTree(ctx context.Context, tx pgx.Tx, v task.Viewer) (*tree, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT id, parent_id, slug, name, description, priority, visibility, archived_at IS NOT NULL
-		FROM tasks.projects`)
+		FROM tasks.projects WHERE owner = $1`, v.Account)
 	if err != nil {
 		return nil, fmt.Errorf("read the projects: %w", err)
 	}
@@ -103,7 +103,7 @@ func newTree(nodes []*node, v task.Viewer) *tree {
 			n.private = above.private || n.visibility == task.Private
 			n.archived = above.archived || n.archivedAt
 
-			if n.private && v != task.Owner {
+			if n.private && v.Role != task.Owner {
 				above.hides = true
 
 				continue

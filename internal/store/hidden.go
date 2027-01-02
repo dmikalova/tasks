@@ -47,7 +47,7 @@ func (w work) hiddenBlockers(ctx context.Context) (map[pair]bool, error) {
 // keepBlockers runs a change of the owner, and refuses it if it hides an open
 // blocker from the agents. An agent cannot make such a change.
 func (w work) keepBlockers(ctx context.Context, change func() error) error {
-	if w.viewer != task.Owner {
+	if w.viewer.Role != task.Owner {
 		return change()
 	}
 

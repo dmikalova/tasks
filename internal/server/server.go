@@ -4,11 +4,13 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 
 	"github.com/dmikalova/login/client"
+	"github.com/dmikalova/login/idtoken"
 	"github.com/dmikalova/mklv-ui/httpx"
 	"github.com/dmikalova/mklv-ui/ratelimit"
 	"github.com/dmikalova/mklv-ui/robots"
@@ -41,13 +43,17 @@ type Store interface {
 	PutCost(ctx context.Context, v task.Viewer, number int64, c task.Cost) (task.Costs, error)
 	Block(ctx context.Context, v task.Viewer, number, blocker int64) (task.Item, error)
 	Unblock(ctx context.Context, v task.Viewer, number, blocker int64) (task.Item, error)
+	Export(ctx context.Context, account string) (map[string][]json.RawMessage, error)
+	DeleteAccount(ctx context.Context, account string) error
+	Claim(ctx context.Context, account string) (projects, items int64, err error)
 }
 
 // Options are the parts of the server.
 type Options struct {
-	Store      Store
-	AgentToken string
-	OwnerToken string
+	Store Store
+	// AccountData checks the calls of the login service to the account data
+	// endpoints. Nil turns every call away.
+	AccountData *idtoken.Verifier
 	// LoginKeys gives the public keys of the login service. Nil fetches them
 	// from it. Only a test sets them.
 	LoginKeys client.KeySource
@@ -59,17 +65,24 @@ type server struct {
 	auth  auth
 	log   *slog.Logger
 	login *client.Client
+	// accountData checks the calls of the login service (accountdata.go).
+	accountData *idtoken.Verifier
 }
 
 // New returns the handler of every route.
 func New(o Options) http.Handler { return newServer(o).handler() }
 
 func newServer(o Options) *server {
+	if o.AccountData == nil {
+		o.AccountData = AccountDataVerifier(nil)
+	}
+
 	return &server{
-		store: o.Store,
-		auth:  newAuth(o.AgentToken, o.OwnerToken, o.LoginKeys),
-		log:   o.Logger,
-		login: client.New(client.Config{Domain: client.MklvTech, Keys: o.LoginKeys}),
+		store:       o.Store,
+		auth:        newAuth(o.LoginKeys),
+		log:         o.Logger,
+		login:       client.New(client.Config{Domain: client.MklvTech, Keys: o.LoginKeys}),
+		accountData: o.AccountData,
 	}
 }
 
@@ -92,6 +105,7 @@ func (s *server) handler() http.Handler {
 	api := s.api()
 	mux.Handle("/api", api)
 	mux.Handle("/api/", api)
+	s.accountDataRoutes(mux)
 	mux.Handle("/", s.pages())
 
 	h := httpx.Headers(

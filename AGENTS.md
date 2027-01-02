@@ -5,8 +5,8 @@ access rules are in [docs/adr](docs/adr/). The API is in
 [README.md](README.md).
 
 The ADRs describe the model that the tracker moves to: dockets, tiers, tasks
-and contexts. The code still has the first model: items, milestones and two
-tokens for the API. The page uses the login service. The rules below and the
+and contexts. The code still has the first model: items, milestones and
+personal tokens for the API. The page uses the login service. The rules below and the
 README describe the code. "State of the build" in [ADR
 0001](docs/adr/0001-one-tracker-for-a-person-and-the-agents.md) says what is
 built.
@@ -53,10 +53,13 @@ generated file.
 - **Each write takes one lock.** `Store.write` runs the writes one at a time,
   so a claim and a check for a cycle stay true. Do not write outside it.
 - **An error has a hint.** Use `task.Error`, and tell the next step.
-- **A scope gives the viewer.** `scopeViewers` maps `tasks` to `task.Owner` and
-  `tasks:agents` to `task.Agent`. The login service checks the role of the user
-  at each trade. The rows have no owner, so a scope shows the data of no
-  specific user yet.
+- **A token gives the viewer.** `scopeRoles` maps `tasks` to `task.Owner` and
+  `tasks:agents` to `task.Agent`, and the `sub` of the token is the account. The login
+  service checks the role of the user at each trade.
+- **Every query shows one account.** `loadTree` reads only the projects of
+  `Viewer.Account`, and each query names the visible projects. An insert writes
+  the owner. `TestASecondAccountSeesNothing` proves it. Do not read a row of a
+  table by its number alone.
 - **Never log a token.** An error of the configuration names the key only.
 - **`/health` does not read the database.**
 - **The page renders a limited size of Markdown.** goldmark is quadratic for
@@ -68,9 +71,11 @@ generated file.
   to `publicRoutes` only if each person can see it.
 - **The page and the API have separate credentials.** A session does not open
   the API. No token of the API opens the page.
-- **Each user with the role sees all the data.** The rows have no owner, and
-  the page reads them as `task.Owner`. Do not give the role `tasks-user` to
-  another person before the rows have an owner.
+- **The page shows the data of the user of the session.** `pageViewer` gives
+  the account of the session.
+- **The login service calls `/internal/users/{id}`.** Only its Google ID token opens
+  these routes (`accountdata.go`). Add each new table of an account to `Export` and
+  `DeleteAccount`.
 - **The page changes nothing.** It has no form that changes data.
 - **Only the tests set `Options.LoginKeys`.** Do not read it from a flag, the
   environment or the secret. A person with the key can sign in as each user.

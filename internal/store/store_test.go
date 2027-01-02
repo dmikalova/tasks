@@ -27,6 +27,8 @@ type fixture struct {
 	*Store
 	t   *testing.T
 	top string
+	// agent and owner see the account of this fixture.
+	agent, user task.Viewer
 }
 
 func open(t *testing.T) *fixture {
@@ -44,8 +46,11 @@ func open(t *testing.T) *fixture {
 
 	t.Cleanup(s.Close)
 
-	f := &fixture{Store: s, t: t, top: "t-" + strings.ToLower(rand.Text())}
-	f.project(task.Agent, f.top)
+	acct := "a-" + strings.ToLower(rand.Text())
+	f := &fixture{Store: s, t: t, top: "t-" + strings.ToLower(rand.Text()),
+		agent: task.Viewer{Role: task.Agent, Account: acct},
+		user:  task.Viewer{Role: task.Owner, Account: acct}}
+	f.project(f.agent, f.top)
 
 	return f
 }
@@ -72,7 +77,7 @@ func (f *fixture) item(n task.NewItem) task.Item {
 		n.Title = "an item"
 	}
 
-	it, err := f.AddItem(f.t.Context(), task.Agent, n)
+	it, err := f.AddItem(f.t.Context(), f.agent, n)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -83,7 +88,7 @@ func (f *fixture) item(n task.NewItem) task.Item {
 func (f *fixture) edit(number int64, p task.ItemPatch) task.Item {
 	f.t.Helper()
 
-	it, err := f.EditItem(f.t.Context(), task.Agent, number, p)
+	it, err := f.EditItem(f.t.Context(), f.agent, number, p)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -110,25 +115,25 @@ func want(t *testing.T, err error, k task.Kind) task.Error {
 func TestVisibilityOfANewProject(t *testing.T) {
 	f := open(t)
 
-	private := f.project(task.Owner, f.top+"-own")
+	private := f.project(f.user, f.top+"-own")
 	if private.Visibility != task.Private {
 		t.Errorf("a top project of the owner is %s", private.Visibility)
 	}
 
-	if below := f.project(task.Owner, f.top+"-own/below"); below.Visibility != task.Private {
+	if below := f.project(f.user, f.top+"-own/below"); below.Visibility != task.Private {
 		t.Errorf("a project below a private one is %s", below.Visibility)
 	}
 
-	if below := f.project(task.Owner, f.top+"/below"); below.Visibility != task.Agents {
+	if below := f.project(f.user, f.top+"/below"); below.Visibility != task.Agents {
 		t.Errorf("a project below a visible one is %s", below.Visibility)
 	}
 
-	_, err := f.AddProject(t.Context(), task.Owner, task.NewProject{
+	_, err := f.AddProject(t.Context(), f.user, task.NewProject{
 		Path: f.top + "-own/open", Visibility: task.Agents,
 	})
 	want(t, err, task.Invalid)
 
-	_, err = f.AddProject(t.Context(), task.Agent, task.NewProject{Path: f.top + "-own/sub"})
+	_, err = f.AddProject(t.Context(), f.agent, task.NewProject{Path: f.top + "-own/sub"})
 	want(t, err, task.NotFound)
 }
 
@@ -137,7 +142,7 @@ func TestProjectTakesThePriorityAbove(t *testing.T) {
 
 	_, err := f.EditProject(
 		t.Context(),
-		task.Agent,
+		f.agent,
 		f.top,
 		task.ProjectPatch{Priority: task.Some(1)},
 	)
@@ -145,21 +150,21 @@ func TestProjectTakesThePriorityAbove(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if p := f.project(task.Agent, f.top+"/below"); p.Priority != 1 {
+	if p := f.project(f.agent, f.top+"/below"); p.Priority != 1 {
 		t.Errorf("the priority is %d, want 1", p.Priority)
 	}
 }
 
 func TestMoveProject(t *testing.T) {
 	f := open(t)
-	f.project(task.Agent, f.top+"/a")
-	f.project(task.Agent, f.top+"/a/b")
+	f.project(f.agent, f.top+"/a")
+	f.project(f.agent, f.top+"/a/b")
 	it := f.item(task.NewItem{Project: f.top + "/a/b"})
 
 	move := func(from, to string) error {
 		_, err := f.EditProject(
 			t.Context(),
-			task.Agent,
+			f.agent,
 			from,
 			task.ProjectPatch{Path: task.Some(to)},
 		)
@@ -175,7 +180,7 @@ func TestMoveProject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d, err := f.Item(t.Context(), task.Agent, it.Number)
+	d, err := f.Item(t.Context(), f.agent, it.Number)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,13 +192,13 @@ func TestMoveProject(t *testing.T) {
 
 func TestArchive(t *testing.T) {
 	f := open(t)
-	f.project(task.Agent, f.top+"/old")
+	f.project(f.agent, f.top+"/old")
 	f.item(task.NewItem{Project: f.top + "/old"})
 
 	archive := func(on bool) {
 		t.Helper()
 
-		_, err := f.EditProject(t.Context(), task.Agent, f.top+"/old",
+		_, err := f.EditProject(t.Context(), f.agent, f.top+"/old",
 			task.ProjectPatch{Archived: task.Some(on)})
 		if err != nil {
 			t.Fatal(err)
@@ -203,7 +208,7 @@ func TestArchive(t *testing.T) {
 	open := func(project string) int {
 		t.Helper()
 
-		l, err := f.Items(t.Context(), task.Agent, task.Filter{Project: project})
+		l, err := f.Items(t.Context(), f.agent, task.Filter{Project: project})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -221,7 +226,7 @@ func TestArchive(t *testing.T) {
 		t.Errorf("the archived project itself shows %d items, want 1", n)
 	}
 
-	_, err := f.AddItem(t.Context(), task.Agent, task.NewItem{Project: f.top + "/old", Title: "x"})
+	_, err := f.AddItem(t.Context(), f.agent, task.NewItem{Project: f.top + "/old", Title: "x"})
 	want(t, err, task.Conflict)
 
 	archive(false)
@@ -296,7 +301,7 @@ func TestOneThreadClaims(t *testing.T) {
 
 	for i := range errs {
 		wg.Go(func() {
-			_, errs[i] = f.EditItem(t.Context(), task.Agent, it.Number, task.ItemPatch{
+			_, errs[i] = f.EditItem(t.Context(), f.agent, it.Number, task.ItemPatch{
 				Status: task.Some(task.StatusActive), IfStatus: task.Some(task.StatusReady),
 			})
 		})
@@ -329,7 +334,7 @@ func TestNextOrder(t *testing.T) {
 	one, two := 1, 2
 
 	for path, p := range map[string]int{"/high": 1, "/low": 4} {
-		_, err := f.AddProject(ctx, task.Agent, task.NewProject{Path: f.top + path, Priority: p})
+		_, err := f.AddProject(ctx, f.agent, task.NewProject{Path: f.top + path, Priority: p})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -353,7 +358,7 @@ func TestNextOrder(t *testing.T) {
 	blocked := add("1b blocked", "/high", &one, 1)
 	add("6 milestone 2, idea", "/high", &two, 2)
 
-	if _, err := f.Block(ctx, task.Agent, blocked.Number, blocker.Number); err != nil {
+	if _, err := f.Block(ctx, f.agent, blocked.Number, blocker.Number); err != nil {
 		t.Fatal(err)
 	}
 
@@ -369,7 +374,7 @@ func TestNextOrder(t *testing.T) {
 	next := func(limit int) task.Next {
 		t.Helper()
 
-		n, err := f.Next(ctx, task.Agent, f.top, limit)
+		n, err := f.Next(ctx, f.agent, f.top, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -418,7 +423,7 @@ func TestBlockers(t *testing.T) {
 	a, b, c := f.item(task.NewItem{}), f.item(task.NewItem{}), f.item(task.NewItem{})
 
 	block := func(item, by task.Item) error {
-		_, err := f.Block(ctx, task.Agent, item.Number, by.Number)
+		_, err := f.Block(ctx, f.agent, item.Number, by.Number)
 
 		return err
 	}
@@ -435,7 +440,7 @@ func TestBlockers(t *testing.T) {
 	want(t, block(c, a), task.Conflict)
 	want(t, block(c, task.Item{Number: 1 << 40}), task.NotFound)
 
-	d, err := f.Item(ctx, task.Agent, b.Number)
+	d, err := f.Item(ctx, f.agent, b.Number)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +450,7 @@ func TestBlockers(t *testing.T) {
 		t.Errorf("%s is blocked by %v and blocks %v", b.ID, d.BlockedBy, d.Blocks)
 	}
 
-	if _, err := f.Unblock(ctx, task.Agent, b.Number, c.Number); err != nil {
+	if _, err := f.Unblock(ctx, f.agent, b.Number, c.Number); err != nil {
 		t.Fatal(err)
 	}
 
@@ -463,8 +468,8 @@ func TestConcurrentBlocksMakeNoCycle(t *testing.T) {
 		errs [2]error
 	)
 
-	wg.Go(func() { _, errs[0] = f.Block(t.Context(), task.Agent, a.Number, b.Number) })
-	wg.Go(func() { _, errs[1] = f.Block(t.Context(), task.Agent, b.Number, a.Number) })
+	wg.Go(func() { _, errs[0] = f.Block(t.Context(), f.agent, a.Number, b.Number) })
+	wg.Go(func() { _, errs[1] = f.Block(t.Context(), f.agent, b.Number, a.Number) })
 	wg.Wait()
 
 	if (errs[0] == nil) == (errs[1] == nil) {
@@ -477,8 +482,8 @@ func TestMilestonesRollUp(t *testing.T) {
 	ctx := t.Context()
 	one, two := 1, 2
 
-	f.project(task.Agent, f.top+"/a")
-	f.project(task.Agent, f.top+"/b")
+	f.project(f.agent, f.top+"/a")
+	f.project(f.agent, f.top+"/b")
 	f.item(task.NewItem{Milestone: &one})
 	f.item(task.NewItem{Milestone: &one, Project: f.top + "/a"})
 	f.item(task.NewItem{Milestone: &one, Project: f.top + "/a", Status: task.StatusDone})
@@ -489,7 +494,7 @@ func TestMilestonesRollUp(t *testing.T) {
 	name := func(p task.MilestoneText) task.Milestone {
 		t.Helper()
 
-		m, err := f.NameMilestone(ctx, task.Agent, p)
+		m, err := f.NameMilestone(ctx, f.agent, p)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -504,7 +509,7 @@ func TestMilestonesRollUp(t *testing.T) {
 		t.Errorf("milestone 1 is %+v", m)
 	}
 
-	ms, err := f.Milestones(ctx, task.Agent, f.top)
+	ms, err := f.Milestones(ctx, f.agent, f.top)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,7 +543,7 @@ func TestList(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			tc.filter.Project = f.top
 
-			l, err := f.Items(t.Context(), task.Agent, tc.filter)
+			l, err := f.Items(t.Context(), f.agent, tc.filter)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -549,7 +554,7 @@ func TestList(t *testing.T) {
 		})
 	}
 
-	_, err := f.Items(t.Context(), task.Agent, task.Filter{Statuses: []string{"open"}})
+	_, err := f.Items(t.Context(), f.agent, task.Filter{Statuses: []string{"open"}})
 	want(t, err, task.Invalid)
 }
 
@@ -559,7 +564,7 @@ func TestNotesRefsAndCosts(t *testing.T) {
 	it := f.item(task.NewItem{})
 
 	text := `quotes ' " \ and $1, and a line` + "\n<b>break</b>"
-	if _, err := f.AddNote(ctx, task.Owner, it.Number, task.NewNote{Body: text}); err != nil {
+	if _, err := f.AddNote(ctx, f.user, it.Number, task.NewNote{Body: text}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -567,7 +572,7 @@ func TestNotesRefsAndCosts(t *testing.T) {
 	for i, url := range []string{"", "https://example.com/abc", ""} {
 		ref.URL = url
 
-		got, added, err := f.AddRef(ctx, task.Agent, it.Number, ref)
+		got, added, err := f.AddRef(ctx, f.agent, it.Number, ref)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -580,7 +585,7 @@ func TestNotesRefsAndCosts(t *testing.T) {
 	cost := func(thread, model string, usd float64) {
 		t.Helper()
 
-		_, err := f.PutCost(ctx, task.Agent, it.Number, task.Cost{
+		_, err := f.PutCost(ctx, f.agent, it.Number, task.Cost{
 			Thread: thread, Provider: "anthropic", Model: model,
 			Input: 100, Output: 10, Cached: 50, USD: usd,
 		})
@@ -594,7 +599,7 @@ func TestNotesRefsAndCosts(t *testing.T) {
 	cost("two", "opus", 0.2)
 	cost("one", "haiku", 0.01)
 
-	d, err := f.Item(ctx, task.Agent, it.Number)
+	d, err := f.Item(ctx, f.agent, it.Number)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -616,7 +621,7 @@ func TestNotesRefsAndCosts(t *testing.T) {
 		t.Errorf("the cost of opus is %+v", m)
 	}
 
-	_, err = f.PutCost(ctx, task.Agent, it.Number, task.Cost{Thread: "x"})
+	_, err = f.PutCost(ctx, f.agent, it.Number, task.Cost{Thread: "x"})
 	want(t, err, task.Invalid)
 }
 
@@ -629,16 +634,16 @@ func TestOpenHidesTheURL(t *testing.T) {
 
 // owner changes a project as the owner.
 func (f *fixture) owner(path string, p task.ProjectPatch) (task.Project, error) {
-	return f.EditProject(f.t.Context(), task.Owner, path, p)
+	return f.EditProject(f.t.Context(), f.user, path, p)
 }
 
 func TestAMoveOutOfAPrivateProjectStaysPrivate(t *testing.T) {
 	f := open(t)
 	home := f.top + "-home"
 
-	f.project(task.Owner, home)
-	f.project(task.Owner, home+"/a")
-	f.project(task.Owner, home+"/a/b")
+	f.project(f.user, home)
+	f.project(f.user, home+"/a")
+	f.project(f.user, home+"/a/b")
 
 	// Visible values below a private project come from the time before it was
 	// private.
@@ -658,7 +663,7 @@ func TestAMoveOutOfAPrivateProjectStaysPrivate(t *testing.T) {
 	}
 
 	for _, path := range []string{f.top + "/a", f.top + "/a/b"} {
-		_, err := f.Next(t.Context(), task.Agent, path, 1)
+		_, err := f.Next(t.Context(), f.agent, path, 1)
 		want(t, err, task.NotFound)
 	}
 
@@ -676,19 +681,19 @@ func TestAnOpenBlockerStaysVisible(t *testing.T) {
 	ctx := t.Context()
 	home := f.top + "-home"
 
-	f.project(task.Owner, home)
-	f.project(task.Agent, f.top+"/a")
-	f.project(task.Agent, f.top+"/a/b")
+	f.project(f.user, home)
+	f.project(f.agent, f.top+"/a")
+	f.project(f.agent, f.top+"/a/b")
 
 	item := f.item(task.NewItem{})
 	by := f.item(task.NewItem{Project: f.top + "/a/b"})
 
-	if _, err := f.Block(ctx, task.Agent, item.Number, by.Number); err != nil {
+	if _, err := f.Block(ctx, f.agent, item.Number, by.Number); err != nil {
 		t.Fatal(err)
 	}
 
 	edit := func(p task.ItemPatch) error {
-		_, err := f.EditItem(ctx, task.Owner, by.Number, p)
+		_, err := f.EditItem(ctx, f.user, by.Number, p)
 
 		return err
 	}
@@ -713,7 +718,7 @@ func TestAnOpenBlockerStaysVisible(t *testing.T) {
 		}
 	}
 
-	d, err := f.Item(ctx, task.Agent, item.Number)
+	d, err := f.Item(ctx, f.agent, item.Number)
 	if err != nil || len(d.OpenBlockers) != 1 || d.BlockedBy[0].Project != f.top+"/a/b" {
 		t.Fatalf("a refused change left %+v, %v", d, err)
 	}
@@ -730,7 +735,7 @@ func TestAnOpenBlockerStaysVisible(t *testing.T) {
 
 	want(t, edit(task.ItemPatch{Status: task.Some(task.StatusReady)}), task.Conflict)
 
-	if _, err := f.Unblock(ctx, task.Owner, item.Number, by.Number); err != nil {
+	if _, err := f.Unblock(ctx, f.user, item.Number, by.Number); err != nil {
 		t.Fatal(err)
 	}
 
@@ -743,13 +748,13 @@ func TestRestoreBelowAnArchivedProject(t *testing.T) {
 	f := open(t)
 	below := f.top + "/a/b"
 
-	f.project(task.Agent, f.top+"/a")
-	f.project(task.Agent, below)
+	f.project(f.agent, f.top+"/a")
+	f.project(f.agent, below)
 
 	set := func(path string, on bool) error {
 		_, err := f.EditProject(
 			t.Context(),
-			task.Agent,
+			f.agent,
 			path,
 			task.ProjectPatch{Archived: task.Some(on)},
 		)
@@ -766,7 +771,7 @@ func TestRestoreBelowAnArchivedProject(t *testing.T) {
 		t.Errorf("the hint of the restore is %q", e.Hint)
 	}
 
-	_, err := f.AddItem(t.Context(), task.Agent, task.NewItem{Project: below, Title: "x"})
+	_, err := f.AddItem(t.Context(), f.agent, task.NewItem{Project: below, Title: "x"})
 	if e := want(t, err, task.Conflict); !strings.Contains(e.Hint, restore) {
 		t.Errorf("the hint of the new item is %q", e.Hint)
 	}

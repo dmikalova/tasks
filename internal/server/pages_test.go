@@ -4,8 +4,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/dmikalova/tasks/internal/task"
 )
 
 // page returns the status and the text of a page.
@@ -90,18 +88,6 @@ func TestPublicRoutes(t *testing.T) {
 
 		if !strings.Contains(body, "X-Robots-Tag: noindex") {
 			t.Errorf("%s can be in an index", path)
-		}
-	}
-}
-
-func TestViewer(t *testing.T) {
-	a := newAuth(agentToken, ownerToken, nil)
-
-	for token, want := range map[string]task.Viewer{
-		agentToken: task.Agent, ownerToken: task.Owner, "": "", "other": "",
-	} {
-		if got, ok := a.fixed(token); got != want || ok != (want != "") {
-			t.Errorf("the token %q is of %q", token, got)
 		}
 	}
 }

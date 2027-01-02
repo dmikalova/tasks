@@ -10,7 +10,7 @@ import (
 func (f *fixture) subtask(of task.Item, title string) task.Item {
 	f.t.Helper()
 
-	it, err := f.AddItem(f.t.Context(), task.Agent, task.NewItem{Title: title, Parent: of.ID})
+	it, err := f.AddItem(f.t.Context(), f.agent, task.NewItem{Title: title, Parent: of.ID})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -21,7 +21,7 @@ func (f *fixture) subtask(of task.Item, title string) task.Item {
 func (f *fixture) detail(number int64) task.Detail {
 	f.t.Helper()
 
-	d, err := f.Item(f.t.Context(), task.Agent, number)
+	d, err := f.Item(f.t.Context(), f.agent, number)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func (f *fixture) detail(number int64) task.Detail {
 func (f *fixture) refusedEdit(name string, number int64, p task.ItemPatch, k task.Kind) {
 	f.t.Helper()
 	f.t.Run(name, func(t *testing.T) {
-		_, err := f.EditItem(t.Context(), task.Agent, number, p)
+		_, err := f.EditItem(t.Context(), f.agent, number, p)
 		want(t, err, k)
 	})
 }
@@ -46,7 +46,7 @@ func TestASubtaskFollowsItsParent(t *testing.T) {
 	f := open(t)
 	one, two := 1, 2
 
-	f.project(task.Agent, f.top+"/other")
+	f.project(f.agent, f.top+"/other")
 
 	parent := f.item(task.NewItem{Title: "parent", Milestone: &one})
 	sub := f.subtask(parent, "added")
@@ -108,7 +108,7 @@ func TestAParentClosesLast(t *testing.T) {
 
 	f.refusedEdit("open again", first.Number, toStatus(task.StatusReady), task.Conflict)
 
-	_, err := f.AddItem(t.Context(), task.Agent, task.NewItem{Title: "late", Parent: parent.ID})
+	_, err := f.AddItem(t.Context(), f.agent, task.NewItem{Title: "late", Parent: parent.ID})
 	want(t, err, task.Conflict)
 
 	loose := f.item(task.NewItem{Title: "loose"})
@@ -133,10 +133,10 @@ func TestAParentDoesNotBlockItsSubtask(t *testing.T) {
 	sub := f.subtask(parent, "sub")
 	loose := f.item(task.NewItem{Title: "loose"})
 
-	_, err := f.Block(t.Context(), task.Agent, sub.Number, parent.Number)
+	_, err := f.Block(t.Context(), f.agent, sub.Number, parent.Number)
 	want(t, err, task.Conflict)
 
-	if _, err := f.Block(t.Context(), task.Agent, loose.Number, parent.Number); err != nil {
+	if _, err := f.Block(t.Context(), f.agent, loose.Number, parent.Number); err != nil {
 		t.Fatal(err)
 	}
 
@@ -159,7 +159,7 @@ func TestSubtasksInTheLists(t *testing.T) {
 		task.ItemPatch{Status: task.Some(task.StatusWaiting), Priority: task.Some(4)},
 	)
 
-	l, err := f.Items(t.Context(), task.Agent, task.Filter{Project: f.top})
+	l, err := f.Items(t.Context(), f.agent, task.Filter{Project: f.top})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestSubtasksInTheLists(t *testing.T) {
 		t.Errorf("the list is %q, want %q", got, order)
 	}
 
-	n, err := f.Next(t.Context(), task.Agent, f.top, 10)
+	n, err := f.Next(t.Context(), f.agent, f.top, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

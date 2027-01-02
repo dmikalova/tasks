@@ -55,7 +55,7 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, c te
 }
 
 func (s *server) home(w http.ResponseWriter, r *http.Request) {
-	v, err := s.homeView(r.Context(), r.URL.Query().Get("project"))
+	v, err := s.homeView(r.Context(), s.pageViewer(r), r.URL.Query().Get("project"))
 	if err != nil {
 		s.problem(w, r, err)
 
@@ -68,17 +68,21 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 // homeItems is the most open items that the overview shows.
 const homeItems = 1000
 
-func (s *server) homeView(ctx context.Context, project string) (web.HomeView, error) {
+func (s *server) homeView(
+	ctx context.Context,
+	who task.Viewer,
+	project string,
+) (web.HomeView, error) {
 	v := web.HomeView{Project: project}
 
-	projects, err := s.store.Projects(ctx, task.Owner, false)
+	projects, err := s.store.Projects(ctx, who, false)
 	if err != nil {
 		return v, err
 	}
 
 	v.Projects = projects
 
-	list, err := s.store.Items(ctx, task.Owner, task.Filter{
+	list, err := s.store.Items(ctx, who, task.Filter{
 		Project: project, Open: true, Limit: homeItems,
 	})
 	if err != nil {
@@ -94,7 +98,7 @@ func (s *server) homeView(ctx context.Context, project string) (web.HomeView, er
 		}
 	}
 
-	titles, err := s.store.OwnMilestones(ctx, task.Owner)
+	titles, err := s.store.OwnMilestones(ctx, who)
 	if err != nil {
 		return v, err
 	}
@@ -112,7 +116,7 @@ func (s *server) itemPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	d, err := s.store.Item(r.Context(), task.Owner, number)
+	d, err := s.store.Item(r.Context(), s.pageViewer(r), number)
 	if err != nil {
 		s.problem(w, r, err)
 
@@ -137,4 +141,15 @@ func (s *server) problem(w http.ResponseWriter, r *http.Request, err error) {
 	s.log.Error("page failed", "path", r.URL.Path, "error", err)
 	s.render(w, r, http.StatusInternalServerError,
 		web.Problem("The page has a problem", "Try again in a minute."))
+}
+
+// pageViewer is the user of the session, with the whole account in view. The
+// route is behind signedIn, so the user has the role.
+func (s *server) pageViewer(r *http.Request) task.Viewer {
+	id := ""
+	if u := client.UserFrom(r.Context()); u != nil {
+		id = u.ID
+	}
+
+	return task.Viewer{Role: task.Owner, Account: id}
 }

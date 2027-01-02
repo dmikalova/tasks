@@ -32,6 +32,7 @@ type endpoint func(c call) (int, any, error)
 
 func (s *server) apiRoutes() map[string]endpoint {
 	return map[string]endpoint{
+		"POST /api/claim":                      s.claim,
 		"GET /api/projects":                    s.listProjects,
 		"POST /api/projects":                   s.addProject,
 		"PATCH /api/projects/{path...}":        s.editProject,
@@ -448,4 +449,15 @@ func (c call) pair() (int64, int64, error) {
 	by, err := c.number("by")
 
 	return n, by, err
+}
+
+// claim gives the rows without an owner to the account of the token. It is
+// the one step that gives the first rows an owner (T-138), and goes after it.
+func (s *server) claim(c call) (int, any, error) {
+	p, i, err := s.store.Claim(c.Context(), c.viewer.Account)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	return http.StatusOK, map[string]int64{"projects": p, "items": i}, nil
 }

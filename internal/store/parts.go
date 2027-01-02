@@ -33,7 +33,7 @@ func (s *Store) AddNote(
 	number int64,
 	req task.NewNote,
 ) (task.Note, error) {
-	out := task.Note{Author: string(v), Kind: req.Kind, Body: req.Body}
+	out := task.Note{Author: string(v.Role), Kind: req.Kind, Body: req.Body}
 
 	if err := req.Validate(); err != nil {
 		return out, err

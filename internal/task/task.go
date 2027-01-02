@@ -10,15 +10,22 @@ import (
 	"time"
 )
 
-// Viewer is who asks: the owner sees every project, an agent only the
-// visible ones.
-type Viewer string
+// Role is what a viewer may see: the owner sees every project of the
+// account, an agent only the visible ones.
+type Role string
 
-// The viewers. Each value is also the author of a note.
+// The roles. Each value is also the author of a note.
 const (
-	Agent Viewer = "agent"
-	Owner Viewer = "user"
+	Agent Role = "agent"
+	Owner Role = "user"
 )
+
+// Viewer is who asks: a role on the data of one account of the login
+// service. The store shows only the rows of that account (ADR 0002).
+type Viewer struct {
+	Role    Role
+	Account string
+}
 
 // The statuses of an item.
 const (
