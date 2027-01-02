@@ -9,11 +9,11 @@ import (
 templ about() {
 	<p>
 		One tracker for the user and the agents. The agents write with the
-		<code>tasks</code> command. This page only shows the items.
+		<code>tasks</code> command. This page only shows the tasks.
 	</p>
 }
 
-// Home is the overview of the open items.
+// Home is the overview of the open tasks.
 templ Home(v HomeView) {
 	@layout.Shell(Site, layout.Page{Title: v.Project, NoIndex: true, Middle: filter(v)}) {
 		<main>
@@ -21,7 +21,7 @@ templ Home(v HomeView) {
 			@section("Waiting on you", v.Waiting, "Nothing waits for you.")
 			@section("Active", v.Active, "Nothing is in work.")
 			if len(v.Groups) == 0 {
-				<p class="muted">No open items.</p>
+				<p class="muted">No open tasks.</p>
 			}
 			for _, g := range v.Groups {
 				@group(g)
@@ -56,8 +56,12 @@ templ section(title string, tasks []task.Task, empty string) {
 templ group(g ProjectGroup) {
 	<section class="box">
 		<h2>
-			<a href={ templ.SafeURL(projectURL(g.Project.Path)) }>{ g.Project.Path }</a>
-			<span class="count">{ g.Project.Docket }</span>
+			if g.Project.Path == "" {
+				{ g.Project.Docket } <span class="count">no project</span>
+			} else {
+				<a href={ templ.SafeURL(projectURL(g.Project.Path)) }>{ g.Project.Path }</a>
+				<span class="count">{ g.Project.Docket }</span>
+			}
 			if g.Project.Visibility == task.Private {
 				<span class="mk-chip">private</span>
 			}
@@ -73,10 +77,10 @@ templ group(g ProjectGroup) {
 }
 
 templ list(tasks []task.Task, project bool) {
-	<ul class="items">
+	<ul class="tasks">
 		for _, it := range tasks {
 			<li class={ templ.KV("subtask", it.Parent != "") }>
-				<a class="item" href={ templ.SafeURL(taskURL(it.ID)) }>
+				<a class="task" href={ templ.SafeURL(taskURL(it.ID)) }>
 					<span class="id">{ it.ID }</span>
 					<span class="title">
 						{ it.Title }
@@ -107,9 +111,9 @@ templ status(s string) {
 	<span class={ "mk-chip", "status", statusClass(s) }>{ statusLabel(s) }</span>
 }
 
-// Item is the page of one task.
-templ Item(d task.Detail) {
-	@item(d, newProse())
+// Task is the page of one task.
+templ Task(d task.Detail) {
+	@taskPage(d, newProse())
 }
 
 // plain shows a text as it is.
@@ -117,7 +121,7 @@ templ plain(text string) {
 	<pre class="plain">{ text }</pre>
 }
 
-templ item(d task.Detail, p *prose) {
+templ taskPage(d task.Detail, p *prose) {
 	@layout.Shell(Site, layout.Page{Title: d.ID + " " + d.Title, NoIndex: true}) {
 		<main>
 			<p class="crumbs">
@@ -163,14 +167,14 @@ templ item(d task.Detail, p *prose) {
 	}
 }
 
-templ links(title string, items []task.Brief) {
-	if len(items) > 0 {
+templ links(title string, tasks []task.Brief) {
+	if len(tasks) > 0 {
 		<section class="box">
 			<h2>{ title }</h2>
-			<ul class="items">
-				for _, b := range items {
+			<ul class="tasks">
+				for _, b := range tasks {
 					<li>
-						<a class="item" href={ templ.SafeURL(taskURL(b.ID)) }>
+						<a class="task" href={ templ.SafeURL(taskURL(b.ID)) }>
 							<span class="id">{ b.ID }</span>
 							<span class="title">{ b.Title } <span class="where">{ b.Project }</span></span>
 							<span class="marks">

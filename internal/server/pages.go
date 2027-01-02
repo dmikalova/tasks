@@ -19,7 +19,7 @@ const origin = "https://tasks.mklv.tech"
 func (s *server) pageRoutes() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"GET /{$}":        s.home,
-		"GET /items/{id}": s.itemPage,
+		"GET /tasks/{id}": s.taskPage,
 		"/":               s.missing,
 	}
 }
@@ -35,7 +35,7 @@ func (s *server) pages() http.Handler {
 
 // signedIn lets only a user with the role of this site through, and only from
 // this origin for a request that changes state. It checks before the route, so
-// the answer does not tell which items exist.
+// the answer does not tell which tasks exist.
 func (s *server) signedIn(next http.Handler) http.Handler {
 	sameOrigin := client.CrossOrigin(client.OriginPolicy{Origins: []string{origin}})
 
@@ -65,8 +65,8 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, web.Home(v))
 }
 
-// homeItems is the most open items that the overview shows.
-const homeItems = 1000
+// homeTasks is the most open tasks that the overview shows.
+const homeTasks = 1000
 
 func (s *server) homeView(
 	ctx context.Context,
@@ -83,7 +83,7 @@ func (s *server) homeView(
 	v.Projects = projects
 
 	list, err := s.store.Tasks(ctx, who, task.Filter{
-		Project: project, Open: true, Limit: homeItems,
+		Project: project, Open: true, Limit: homeTasks,
 	})
 	if err != nil {
 		return v, err
@@ -103,7 +103,7 @@ func (s *server) homeView(
 	return v, nil
 }
 
-func (s *server) itemPage(w http.ResponseWriter, r *http.Request) {
+func (s *server) taskPage(w http.ResponseWriter, r *http.Request) {
 	number, err := parseID(r.PathValue("id"))
 	if err != nil {
 		s.missing(w, r)
@@ -118,7 +118,7 @@ func (s *server) itemPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.render(w, r, http.StatusOK, web.Item(d))
+	s.render(w, r, http.StatusOK, web.Task(d))
 }
 
 func (s *server) missing(w http.ResponseWriter, r *http.Request) {

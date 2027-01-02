@@ -25,7 +25,7 @@ const domain = client.MklvTech
 // the tests of this package.
 var Site = must(newSite())
 
-// CSP is the Content-Security-Policy of every response. The text of an item
+// CSP is the Content-Security-Policy of every response. The text of a task
 // can hold any link, so a page loads only the avatar images from another host.
 var CSP = must(policy(Site))
 

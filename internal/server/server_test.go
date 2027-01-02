@@ -183,7 +183,7 @@ func TestBadRequests(t *testing.T) {
 		"bad status":        {"PATCH /api/tasks/" + id, `{"status":"open"}`, 400},
 		"null status":       {"PATCH /api/tasks/" + id, `{"status":null}`, 400},
 		"empty if_status":   {"PATCH /api/tasks/" + id, `{"status":"active","if_status":""}`, 400},
-		"parent, no item":   {"POST /api/tasks", `{"parent":"x","title":"x"}`, 400},
+		"parent, no task":   {"POST /api/tasks", `{"parent":"x","title":"x"}`, 400},
 		"parent, project":   {"POST /api/tasks", `{"parent":"` + id + `","project":"` + s.top + `","title":"x"}`, 400},
 		"NUL":               {"POST /api/tasks/" + id + "/notes", `{"body":"a\u0000b"}`, 400},
 		"empty note":        {"POST /api/tasks/" + id + "/notes", `{"body":""}`, 400},
@@ -275,7 +275,7 @@ func TestAnAgentCannotChangeWhoSees(t *testing.T) {
 	)
 }
 
-// secret is a text that is only in the private items and projects of this run.
+// secret is a text that is only in the private tasks and projects of this run.
 var secret = strings.ToLower(rand.Text())
 
 // private is a site with a private project next to the visible one.
@@ -284,9 +284,9 @@ type private struct {
 	project string
 	// below is a project that is private only because of the one above.
 	below string
-	// item and child are in project and below. visible is in the visible
-	// project. It blocks item, and moved blocks it.
-	item, child, visible, moved string
+	// task and child are in project and below. visible is in the visible
+	// project. It blocks task, and moved blocks it.
+	hidden, child, visible, moved string
 }
 
 func newPrivate(t *testing.T) *private {
@@ -298,12 +298,12 @@ func newPrivate(t *testing.T) *private {
 	s.must(ownerToken, "POST /api/projects", `{"path":"`+p.project+`","visibility":"agents"}`)
 	s.must(ownerToken, "POST /api/projects", `{"path":"`+p.below+`","visibility":"agents"}`)
 
-	p.item = s.add(ownerToken, p.project, secret+" item")
+	p.hidden = s.add(ownerToken, p.project, secret+" task")
 	p.child = s.add(ownerToken, p.below, secret+" child")
 	p.moved = s.add(ownerToken, p.project, secret+" moved")
 	p.visible = s.add(agentToken, s.top, "visible")
 
-	s.must(ownerToken, "PUT /api/tasks/"+p.item+"/blockers/"+p.visible, "")
+	s.must(ownerToken, "PUT /api/tasks/"+p.hidden+"/blockers/"+p.visible, "")
 	s.must(ownerToken, "PATCH /api/projects/"+p.project, `{"visibility":"private"}`)
 	s.link(p.visible, p.moved)
 
@@ -311,8 +311,8 @@ func newPrivate(t *testing.T) *private {
 }
 
 // link writes a blocker that the API refuses: a private one on a visible
-// item. The answers must not show it, also if a row gets there another way.
-func (s *site) link(item, by string) {
+// task. The answers must not show it, also if a row gets there another way.
+func (s *site) link(blocked, by string) {
 	s.t.Helper()
 
 	db, err := pgx.Connect(s.t.Context(), os.Getenv(databaseEnv))
@@ -322,7 +322,7 @@ func (s *site) link(item, by string) {
 
 	defer func() { _ = db.Close(s.t.Context()) }()
 
-	number, _ := task.ParseID(item)
+	number, _ := task.ParseID(blocked)
 	blocker, _ := task.ParseID(by)
 
 	_, err = db.Exec(s.t.Context(),
@@ -332,33 +332,33 @@ func (s *site) link(item, by string) {
 	}
 }
 
-// TestAPrivateItemDoesNotExist sends each request of the API for a private
-// item or project, and for one that does not exist. An agent must get the
+// TestAPrivateTaskDoesNotExist sends each request of the API for a private
+// task or project, and for one that does not exist. An agent must get the
 // same answer.
-func TestAPrivateItemDoesNotExist(t *testing.T) {
+func TestAPrivateTaskDoesNotExist(t *testing.T) {
 	p := newPrivate(t)
 
-	const noItem = "T-999999999"
+	const noTask = "T-999999999"
 
 	noProject := p.top + "-none"
 
 	for _, tc := range []struct{ route, body string }{
-		{"GET /api/tasks/ITEM", ""},
-		{"PATCH /api/tasks/ITEM", `{"status":"done"}`},
-		{"PATCH /api/tasks/ITEM", `{"status":"done","if_status":"ready"}`},
-		{"PATCH /api/tasks/ITEM", `{"title":"x"}`},
-		{"PATCH /api/tasks/ITEM", `{"project":"` + p.top + `"}`},
+		{"GET /api/tasks/TASK", ""},
+		{"PATCH /api/tasks/TASK", `{"status":"done"}`},
+		{"PATCH /api/tasks/TASK", `{"status":"done","if_status":"ready"}`},
+		{"PATCH /api/tasks/TASK", `{"title":"x"}`},
+		{"PATCH /api/tasks/TASK", `{"project":"` + p.top + `"}`},
 		{"PATCH /api/tasks/" + p.visible, `{"project":"PROJECT"}`},
-		{"PATCH /api/tasks/ITEM", `{"parent":"` + p.visible + `"}`},
-		{"PATCH /api/tasks/" + p.visible, `{"parent":"ITEM"}`},
-		{"POST /api/tasks", `{"parent":"ITEM","title":"x"}`},
-		{"POST /api/tasks/ITEM/notes", `{"body":"x"}`},
-		{"POST /api/tasks/ITEM/refs", `{"kind":"deploy","ref":"1"}`},
-		{"PUT /api/tasks/ITEM/costs", `{"thread":"t","provider":"p","model":"m"}`},
-		{"PUT /api/tasks/ITEM/blockers/" + p.visible, ""},
-		{"PUT /api/tasks/" + p.visible + "/blockers/ITEM", ""},
-		{"DELETE /api/tasks/ITEM/blockers/" + p.visible, ""},
-		{"DELETE /api/tasks/" + p.visible + "/blockers/ITEM", ""},
+		{"PATCH /api/tasks/TASK", `{"parent":"` + p.visible + `"}`},
+		{"PATCH /api/tasks/" + p.visible, `{"parent":"TASK"}`},
+		{"POST /api/tasks", `{"parent":"TASK","title":"x"}`},
+		{"POST /api/tasks/TASK/notes", `{"body":"x"}`},
+		{"POST /api/tasks/TASK/refs", `{"kind":"deploy","ref":"1"}`},
+		{"PUT /api/tasks/TASK/costs", `{"thread":"t","provider":"p","model":"m"}`},
+		{"PUT /api/tasks/TASK/blockers/" + p.visible, ""},
+		{"PUT /api/tasks/" + p.visible + "/blockers/TASK", ""},
+		{"DELETE /api/tasks/TASK/blockers/" + p.visible, ""},
+		{"DELETE /api/tasks/" + p.visible + "/blockers/TASK", ""},
 		{"GET /api/tasks?project=PROJECT", ""},
 		{"GET /api/next?project=PROJECT", ""},
 		{"POST /api/tasks", `{"project":"PROJECT","title":"x"}`},
@@ -368,19 +368,19 @@ func TestAPrivateItemDoesNotExist(t *testing.T) {
 		{"PATCH /api/projects/PROJECT", `{"path":"` + p.top + `/taken"}`},
 		{"PATCH /api/projects/" + p.top, `{"path":"PROJECT/moved"}`},
 	} {
-		for _, hidden := range []struct{ item, project string }{
-			{p.item, p.project}, {p.child, p.below}, {p.moved, p.project},
+		for _, hidden := range []struct{ id, project string }{
+			{p.hidden, p.project}, {p.child, p.below}, {p.moved, p.project},
 		} {
-			ask := func(item, project string) (int, string) {
-				in := strings.NewReplacer("ITEM", item, "PROJECT", project)
-				out := strings.NewReplacer(item, "ITEM", project, "PROJECT")
+			ask := func(id, project string) (int, string) {
+				in := strings.NewReplacer("TASK", id, "PROJECT", project)
+				out := strings.NewReplacer(id, "TASK", project, "PROJECT")
 				w := p.do(agentToken, in.Replace(tc.route), in.Replace(tc.body))
 
 				return w.Code, out.Replace(w.Body.String())
 			}
 
-			code, body := ask(hidden.item, hidden.project)
-			noCode, noBody := ask(noItem, noProject)
+			code, body := ask(hidden.id, hidden.project)
+			noCode, noBody := ask(noTask, noProject)
 
 			if code != http.StatusNotFound || code != noCode || body != noBody {
 				t.Errorf("%s %s\n private: %d %s absent:  %d %s",
@@ -390,17 +390,17 @@ func TestAPrivateItemDoesNotExist(t *testing.T) {
 	}
 
 	// The requests of the agent changed nothing.
-	for _, id := range []string{p.item, p.child, p.moved} {
+	for _, id := range []string{p.hidden, p.child, p.moved} {
 		d := p.must(ownerToken, "GET /api/tasks/"+id, "")
 		if d.Status != "ready" || len(d.Notes)+len(d.Refs) > 0 {
-			t.Errorf("an agent changed the private item: %v", d)
+			t.Errorf("an agent changed the private task: %v", d)
 		}
 	}
 }
 
-// TestNoAnswerNamesAPrivateItem reads every list as an agent, also from the
-// visible item that the private ones are linked to.
-func TestNoAnswerNamesAPrivateItem(t *testing.T) {
+// TestNoAnswerNamesAPrivateTask reads every list as an agent, also from the
+// visible task that the private ones are linked to.
+func TestNoAnswerNamesAPrivateTask(t *testing.T) {
 	p := newPrivate(t)
 
 	for _, route := range []string{
@@ -408,7 +408,7 @@ func TestNoAnswerNamesAPrivateItem(t *testing.T) {
 		"GET /api/projects?archived=true",
 		"GET /api/tasks?limit=1000",
 		"GET /api/tasks?q=" + secret,
-		"GET /api/tasks?q=" + p.item,
+		"GET /api/tasks?q=" + p.hidden,
 		"GET /api/tasks?project=" + p.top,
 		"GET /api/next?limit=200",
 		"GET /api/next?project=" + p.top,
@@ -420,7 +420,7 @@ func TestNoAnswerNamesAPrivateItem(t *testing.T) {
 		}
 
 		for _, leak := range []string{
-			secret, `"` + p.item + `"`, `"` + p.child + `"`, `"` + p.moved + `"`,
+			secret, `"` + p.hidden + `"`, `"` + p.child + `"`, `"` + p.moved + `"`,
 		} {
 			if bytes.Contains(w.Body.Bytes(), []byte(leak)) {
 				t.Errorf("%s has %s: %s", route, leak, w.Body)
@@ -429,13 +429,13 @@ func TestNoAnswerNamesAPrivateItem(t *testing.T) {
 	}
 
 	if total := p.must(agentToken, "GET /api/tasks?q="+secret, "").Total; total != 0 {
-		t.Errorf("the search counts %v private items", total)
+		t.Errorf("the search counts %v private tasks", total)
 	}
 
-	// For an agent the private blocker does not exist, so the item is next.
+	// For an agent the private blocker does not exist, so the task is next.
 	next := p.must(agentToken, "GET /api/next?project="+p.top, "").Next
 	if len(next) != 1 {
-		t.Errorf("the next items are %v, want the visible one", next)
+		t.Errorf("the next tasks are %v, want the visible one", next)
 	}
 
 	owner := p.must(ownerToken, "GET /api/tasks/"+p.visible, "")
@@ -444,17 +444,17 @@ func TestNoAnswerNamesAPrivateItem(t *testing.T) {
 	}
 }
 
-func TestAPrivateItemCannotBlockAVisibleOne(t *testing.T) {
+func TestAPrivateTaskCannotBlockAVisibleOne(t *testing.T) {
 	p := newPrivate(t)
 	other := p.add(agentToken, p.top, "other")
 
-	p.refused(ownerToken, "PUT /api/tasks/"+other+"/blockers/"+p.item, "", http.StatusBadRequest)
-	p.must(ownerToken, "PUT /api/tasks/"+p.item+"/blockers/"+other, "")
+	p.refused(ownerToken, "PUT /api/tasks/"+other+"/blockers/"+p.hidden, "", http.StatusBadRequest)
+	p.must(ownerToken, "PUT /api/tasks/"+p.hidden+"/blockers/"+other, "")
 }
 
-// TestACycleDoesNotTellOfAPrivateItem makes a loop through a private item.
+// TestACycleDoesNotTellOfAPrivateTask makes a loop through a private task.
 // The agent must not learn about it from an error.
-func TestACycleDoesNotTellOfAPrivateItem(t *testing.T) {
+func TestACycleDoesNotTellOfAPrivateTask(t *testing.T) {
 	p := newPrivate(t)
 	first := p.add(agentToken, p.top, "first")
 
@@ -466,7 +466,7 @@ func TestTheOwnerSeesEverything(t *testing.T) {
 	p := newPrivate(t)
 
 	for _, route := range []string{
-		"GET /api/tasks/" + p.item,
+		"GET /api/tasks/" + p.hidden,
 		"GET /api/tasks/" + p.child,
 		"GET /api/tasks?project=" + p.project,
 		"GET /api/next?project=" + p.below,

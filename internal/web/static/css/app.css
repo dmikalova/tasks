@@ -97,22 +97,22 @@ h3 {
   min-width: 0;
 }
 
-.items,
+.tasks,
 .refs {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.items li + li {
+.tasks li + li {
   border-top: 1px solid var(--outline-variant);
 }
 
-.items .subtask {
+.tasks .subtask {
   padding-inline-start: 1.5rem;
 }
 
-.item {
+.task {
   display: grid;
   grid-template-columns: 3.5rem minmax(0, 1fr) auto;
   gap: 0.5rem;
@@ -122,7 +122,7 @@ h3 {
   text-decoration: none;
 }
 
-.item:hover {
+.task:hover {
   background: var(--surface-container-high);
 }
 
@@ -137,7 +137,7 @@ h3 {
   gap: 0.5rem;
 }
 
-.item .status {
+.task .status {
   cursor: pointer;
 }
 
@@ -227,7 +227,7 @@ tbody th {
     padding: 0.75rem;
   }
 
-  .item {
+  .task {
     grid-template-columns: 3.25rem minmax(0, 1fr);
   }
 

@@ -13,13 +13,14 @@ func TestGroup(t *testing.T) {
 		{ID: "T-2", Project: "b", EffectiveTier: "Reserve"},
 		{ID: "T-3", Project: "a", EffectiveTier: "B"},
 		{ID: "T-4", Project: "b", EffectiveTier: "Reserve"},
+		{ID: "T-5", Docket: "Life", EffectiveTier: "Reserve"},
 	}
 	projects := []task.Project{
 		{Path: "a", Docket: "Work"}, {Path: "b", Docket: "Code"}, {Path: "empty", Docket: "Code"},
 	}
 
 	got := Group(projects, tasks)
-	if len(got) != 2 || got[0].Project.Path != "b" || len(got[0].Tiers) != 2 {
+	if len(got) != 3 || got[0].Project.Path != "b" || len(got[0].Tiers) != 2 {
 		t.Fatalf("the groups are %+v", got)
 	}
 
@@ -30,6 +31,12 @@ func TestGroup(t *testing.T) {
 
 	if reserve.Name != "Reserve" || len(reserve.Tasks) != 2 || reserve.Counts() != "2 open" {
 		t.Errorf("the Reserve is %+v", reserve)
+	}
+
+	// A task without a project stands in a group of its docket.
+	if loose := got[1]; loose.Project.Path != "" || loose.Project.Docket != "Life" ||
+		len(loose.Tiers) != 1 {
+		t.Errorf("the loose group is %+v", loose)
 	}
 }
 

@@ -54,6 +54,19 @@ func Group(projects []task.Project, tasks []task.Task) []ProjectGroup {
 		}
 	}
 
+	// The tasks without a project stand in a group of their docket.
+	loose := map[string][]task.Task{}
+
+	for _, t := range tasks {
+		if t.Project == "" {
+			loose[t.Docket] = append(loose[t.Docket], t)
+		}
+	}
+
+	for docket, own := range loose {
+		out = append(out, ProjectGroup{task.Project{Docket: docket}, byTier(own)})
+	}
+
 	slices.SortStableFunc(out, func(a, b ProjectGroup) int {
 		return cmp.Or(
 			cmp.Compare(a.Project.Docket, b.Project.Docket),
@@ -89,7 +102,7 @@ func statusClass(status string) string {
 
 func projectURL(path string) string { return "/?project=" + url.QueryEscape(path) }
 
-func taskURL(id string) string { return "/items/" + id }
+func taskURL(id string) string { return "/tasks/" + id }
 
 func day(t time.Time) string { return t.UTC().Format("2006-01-02") }
 

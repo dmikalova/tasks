@@ -11,11 +11,11 @@ import (
 	"github.com/dmikalova/tasks/internal/task"
 )
 
-// maxBody is the largest request body, in bytes. The largest text of an item
+// maxBody is the largest request body, in bytes. The largest text of a task
 // is smaller, also with JSON escapes.
 const maxBody = 1 << 20
 
-// The number of next items in an answer.
+// The number of next tasks in an answer.
 const (
 	nextLimit    = 10
 	maxNextLimit = 200
@@ -35,11 +35,19 @@ func (s *server) apiRoutes() map[string]endpoint {
 		"GET /api/projects":                    s.listProjects,
 		"POST /api/projects":                   s.addProject,
 		"PATCH /api/projects/{path...}":        s.editProject,
+		"GET /api/dockets":                     s.listDockets,
+		"POST /api/dockets":                    s.addDocket,
+		"PATCH /api/dockets/{name}":            s.editDocket,
+		"POST /api/dockets/{name}/close-tier":  s.closeTier,
+		"GET /api/initiatives":                 s.listInitiatives,
+		"POST /api/initiatives":                s.addInitiative,
+		"GET /api/initiatives/{id}":            s.getInitiative,
+		"PATCH /api/initiatives/{id}":          s.editInitiative,
 		"GET /api/next":                        s.next,
-		"GET /api/tasks":                       s.listItems,
-		"POST /api/tasks":                      s.addItem,
-		"GET /api/tasks/{id}":                  s.getItem,
-		"PATCH /api/tasks/{id}":                s.editItem,
+		"GET /api/tasks":                       s.listTasks,
+		"POST /api/tasks":                      s.addTask,
+		"GET /api/tasks/{id}":                  s.getTask,
+		"PATCH /api/tasks/{id}":                s.editTask,
 		"POST /api/tasks/{id}/notes":           s.addNote,
 		"POST /api/tasks/{id}/refs":            s.addRef,
 		"PUT /api/tasks/{id}/costs":            s.putCost,
@@ -175,7 +183,7 @@ func decode[T any](c call) (T, error) {
 	}
 }
 
-// number reads an item ID from the path.
+// number reads a task ID from the path.
 func (c call) number(name string) (int64, error) {
 	return parseID(c.PathValue(name))
 }
@@ -185,8 +193,8 @@ func parseID(s string) (int64, error) {
 	if !ok {
 		return 0, &task.Error{
 			Kind:    task.Invalid,
-			Message: strconv.Quote(s) + " is not an item",
-			Hint:    "Give an item such as T-12",
+			Message: strconv.Quote(s) + " is not a task",
+			Hint:    "Give a task such as T-12",
 		}
 	}
 
@@ -264,7 +272,7 @@ func (s *server) next(c call) (int, any, error) {
 	return http.StatusOK, n, err
 }
 
-func (s *server) listItems(c call) (int, any, error) {
+func (s *server) listTasks(c call) (int, any, error) {
 	f, err := c.filter()
 	if err != nil {
 		return 0, nil, err
@@ -300,7 +308,7 @@ func (c call) filter() (task.Filter, error) {
 	return f, nil
 }
 
-func (s *server) addItem(c call) (int, any, error) {
+func (s *server) addTask(c call) (int, any, error) {
 	req, err := decode[task.NewTask](c)
 	if err != nil {
 		return 0, nil, err
@@ -311,7 +319,7 @@ func (s *server) addItem(c call) (int, any, error) {
 	return http.StatusCreated, it, err
 }
 
-func (s *server) getItem(c call) (int, any, error) {
+func (s *server) getTask(c call) (int, any, error) {
 	n, err := c.number("id")
 	if err != nil {
 		return 0, nil, err
@@ -322,7 +330,7 @@ func (s *server) getItem(c call) (int, any, error) {
 	return http.StatusOK, d, err
 }
 
-func (s *server) editItem(c call) (int, any, error) {
+func (s *server) editTask(c call) (int, any, error) {
 	n, req, err := change[task.Patch](c)
 	if err != nil {
 		return 0, nil, err
@@ -333,7 +341,7 @@ func (s *server) editItem(c call) (int, any, error) {
 	return http.StatusOK, it, err
 }
 
-// change reads the item and the body of a request that changes an item.
+// change reads the task and the body of a request that changes a task.
 func change[T any](c call) (int64, T, error) {
 	var req T
 
@@ -405,7 +413,7 @@ func (s *server) unblock(c call) (int, any, error) {
 	return http.StatusOK, it, err
 }
 
-// pair reads the item and its blocker from the path.
+// pair reads the task and its blocker from the path.
 func (c call) pair() (int64, int64, error) {
 	n, err := c.number("id")
 	if err != nil {
@@ -415,4 +423,99 @@ func (c call) pair() (int64, int64, error) {
 	by, err := c.number("by")
 
 	return n, by, err
+}
+
+func (s *server) listDockets(c call) (int, any, error) {
+	ds, err := s.store.Dockets(c.Context(), c.viewer)
+
+	return http.StatusOK, map[string]any{"dockets": ds}, err
+}
+
+func (s *server) addDocket(c call) (int, any, error) {
+	req, err := decode[task.NewDocket](c)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	d, err := s.store.AddDocket(c.Context(), c.viewer, req)
+
+	return http.StatusCreated, d, err
+}
+
+func (s *server) editDocket(c call) (int, any, error) {
+	req, err := decode[task.DocketPatch](c)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	d, err := s.store.EditDocket(c.Context(), c.viewer, c.PathValue("name"), req)
+
+	return http.StatusOK, d, err
+}
+
+func (s *server) closeTier(c call) (int, any, error) {
+	d, err := s.store.CloseTier(c.Context(), c.viewer, c.PathValue("name"))
+
+	return http.StatusOK, d, err
+}
+
+func (s *server) listInitiatives(c call) (int, any, error) {
+	list, err := s.store.Initiatives(
+		c.Context(), c.viewer, c.URL.Query().Get("docket"), c.flag("all"))
+
+	return http.StatusOK, map[string]any{"initiatives": list}, err
+}
+
+func (s *server) addInitiative(c call) (int, any, error) {
+	req, err := decode[task.NewInitiative](c)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	in, err := s.store.AddInitiative(c.Context(), c.viewer, req)
+
+	return http.StatusCreated, in, err
+}
+
+// initiativeNumber reads an initiative ID from the path.
+func (c call) initiativeNumber() (int64, error) {
+	raw := c.PathValue("id")
+
+	n, ok := task.ParseInitiativeID(raw)
+	if !ok {
+		return 0, &task.Error{
+			Kind:    task.Invalid,
+			Message: strconv.Quote(raw) + " is not an initiative",
+			Hint:    "Give an initiative such as I-3",
+		}
+	}
+
+	return n, nil
+}
+
+func (s *server) getInitiative(c call) (int, any, error) {
+	n, err := c.initiativeNumber()
+	if err != nil {
+		return 0, nil, err
+	}
+
+	in, err := s.store.Initiative(c.Context(), c.viewer, n)
+
+	return http.StatusOK, in, err
+}
+
+func (s *server) editInitiative(c call) (int, any, error) {
+	n, err := c.initiativeNumber()
+	if err != nil {
+		return 0, nil, err
+	}
+
+	req, err := decode[task.InitiativePatch](c)
+	if err != nil {
+		return 0, nil, err
+	}
+
+	in, err := s.store.EditInitiative(c.Context(), c.viewer, n, req)
+
+	return http.StatusOK, in, err
 }

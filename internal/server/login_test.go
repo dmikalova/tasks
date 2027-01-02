@@ -196,7 +196,7 @@ func (s *site) send(
 // method, and for paths that no route has. want is the answer to a user.
 func (s *site) closedRoutes(id string) map[string]int {
 	out := map[string]int{
-		"GET /items/T-999999999": http.StatusNotFound,
+		"GET /tasks/T-999999999": http.StatusNotFound,
 		"GET /none":              http.StatusNotFound,
 		"GET /login":             http.StatusNotFound,
 		"POST /login":            http.StatusNotFound,
@@ -237,6 +237,11 @@ func (s *site) closedRoutes(id string) map[string]int {
 func TestThePageIsClosed(t *testing.T) {
 	s := newSite(t)
 	title := "closed-" + s.top
+	// A task without a project and an initiative are closed too: their words
+	// contain the title, so saysNothing finds them.
+	s.must(ownerToken, "POST /api/tasks", `{"title":"`+title+` idea","docket":"Life"}`)
+	s.must(ownerToken, "POST /api/initiatives", `{"title":"`+title+` initiative","docket":"Code"}`)
+
 	routes := s.closedRoutes(s.add(ownerToken, s.top, title))
 	in := user(t)
 
@@ -336,7 +341,7 @@ func TestASessionDoesNotOpenTheAPI(t *testing.T) {
 	in := user(t)
 
 	for pattern := range s.server.apiRoutes() {
-		route := strings.NewReplacer("{id}", "T-1", "{by}", "T-2", "{path...}", s.top).
+		route := strings.NewReplacer("{id}", "T-1", "{by}", "T-2", "{name}", "Code", "{path...}", s.top).
 			Replace(pattern)
 		if !strings.Contains(route, " ") {
 			route = "GET " + route

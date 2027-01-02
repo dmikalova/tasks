@@ -25,7 +25,7 @@ func TestASecondAccountSeesNothing(t *testing.T) {
 		)
 
 		if total := s.must(token, "GET /api/tasks?q=mine", "").Total; total != 0 {
-			t.Errorf("the second account sees %d items", total)
+			t.Errorf("the second account sees %d tasks", total)
 		}
 	}
 

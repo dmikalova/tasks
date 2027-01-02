@@ -25,7 +25,7 @@ func (s *site) page(path string, c *http.Cookie) (int, string) {
 func TestPages(t *testing.T) {
 	s := newSite(t)
 	c := user(t)
-	id := s.add(ownerToken, s.top, "an <item>")
+	id := s.add(ownerToken, s.top, "a <task>")
 	s.must(ownerToken, "PATCH /api/tasks/"+id,
 		`{"status":"waiting","body":"**bold** <script>alert(1)</script> [x](javascript:alert(1))"}`)
 	s.must(agentToken, "POST /api/tasks/"+id+"/notes", `{"body":"a _note_","kind":"result"}`)
@@ -51,14 +51,18 @@ func TestPages(t *testing.T) {
 		return body
 	}
 
-	has("/?project="+s.top, 200, "Waiting on you", "an &lt;item&gt;", "Reserve", "/items/"+id)
+	has("/?project="+s.top, 200, "Waiting on you", "a &lt;task&gt;", "Reserve", "/tasks/"+id)
+
+	// A task without a project shows under its docket.
+	s.must(ownerToken, "POST /api/tasks", `{"title":"a loose idea","docket":"Life"}`)
+	has("/", 200, "a loose idea", "Life", "no project")
 	has("/?project=none-such", 404, "does not exist")
 	has("/none", 404)
-	has("/items/T-999999999", 404)
-	has("/items/none", 404)
+	has("/tasks/T-999999999", 404)
+	has("/tasks/none", 404)
 
 	body := has(
-		"/items/"+id,
+		"/tasks/"+id,
 		200,
 		"<strong>bold</strong>",
 		"<em>note</em>",
@@ -68,7 +72,7 @@ func TestPages(t *testing.T) {
 	)
 	for _, script := range []string{"<script>alert", "javascript:"} {
 		if strings.Contains(body, script) {
-			t.Errorf("the page has the %s of the item", script)
+			t.Errorf("the page has the %s of the task", script)
 		}
 	}
 }

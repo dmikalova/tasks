@@ -32,6 +32,29 @@ type Store interface {
 	) (task.Project, error)
 	Tasks(ctx context.Context, v task.Viewer, f task.Filter) (task.List, error)
 	Next(ctx context.Context, v task.Viewer, project, docket string, limit int) (task.Next, error)
+	Dockets(ctx context.Context, v task.Viewer) ([]task.Docket, error)
+	AddDocket(ctx context.Context, v task.Viewer, d task.NewDocket) (task.Docket, error)
+	EditDocket(
+		ctx context.Context,
+		v task.Viewer,
+		name string,
+		p task.DocketPatch,
+	) (task.Docket, error)
+	CloseTier(ctx context.Context, v task.Viewer, name string) (task.Docket, error)
+	Initiatives(
+		ctx context.Context,
+		v task.Viewer,
+		docket string,
+		all bool,
+	) ([]task.Initiative, error)
+	Initiative(ctx context.Context, v task.Viewer, number int64) (task.Initiative, error)
+	AddInitiative(ctx context.Context, v task.Viewer, i task.NewInitiative) (task.Initiative, error)
+	EditInitiative(
+		ctx context.Context,
+		v task.Viewer,
+		number int64,
+		p task.InitiativePatch,
+	) (task.Initiative, error)
 	Task(ctx context.Context, v task.Viewer, number int64) (task.Detail, error)
 	AddTask(ctx context.Context, v task.Viewer, i task.NewTask) (task.Task, error)
 	EditTask(ctx context.Context, v task.Viewer, number int64, p task.Patch) (task.Task, error)
